@@ -1,0 +1,7 @@
+﻿Criterion,Threshold,Routes_Passing
+Known route,Known route name,528
+Minimum total records,>= 30000,63
+Minimum records with delay,>= 3000,117
+Maximum mean delay,<= 600.0 sec,501
+Maximum P90 delay,<= 900.0 sec,502
+All criteria,All conditions satisfied,60

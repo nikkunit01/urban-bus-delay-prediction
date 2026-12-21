@@ -1,0 +1,13 @@
+feature,feature_type,train_missing,test_missing,train_unique_values
+Time from the departure of the trip (sec),numerical,2,0,557
+Event_hour,numerical,0,0,17
+Lag_1_Delay,numerical,0,0,588
+Lag_2_Delay,numerical,0,0,476
+Route_Progress,numerical,0,0,271
+Beeline_Dist_From_Prev_m,numerical,0,0,4
+LagMean_3,numerical,0,0,893
+LagStd_3,numerical,0,0,112
+Is_Rush_Hour,binary,0,0,2
+Is_Raining,binary,0,0,2
+Is_Windy,binary,0,0,2
+Is_Weekend,binary,0,0,2

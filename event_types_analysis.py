@@ -29,7 +29,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 from matplotlib.ticker import StrMethodFormatter
 
-from Bus_data_cleaning_and_mapping import set_day_of_week_order
+from bus_data_cleaning_and_mapping import set_day_of_week_order
 
 
 # --------------------------------------------------

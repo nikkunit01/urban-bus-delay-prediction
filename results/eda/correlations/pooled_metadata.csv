@@ -1,0 +1,2 @@
+Dataset,Stop_Observations,Lower_Target_Quantile,Upper_Target_Quantile,Lower_Clipping_Bound_sec,Upper_Clipping_Bound_sec
+All Selected Routes (Pooled),12189,0.005,0.99,-194.0,773.1200000000008

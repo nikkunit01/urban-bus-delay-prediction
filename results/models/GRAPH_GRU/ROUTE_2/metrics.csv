@@ -1,0 +1,2 @@
+model,route_label,route_name,window_length,train_samples,test_samples,eligible_train_stops,eligible_test_stops,train_coverage_pct,test_coverage_pct,target_cap_seconds,best_epoch,best_validation_quantile_loss,quantile_tau,graph_nodes,graph_directed_edges,graph_labeled_nodes,MAE,MSE,RMSE,R2,mean_signed_error
+Graph-Enhanced GRU,Route 2,S.EUSEBIO --> THAON DI REVEL,6,2412,591,2424,592,99.5049504950495,99.83108108108108,988.0799999999999,76,0.0195945935763557,0.65,41,122,3,36.04750265312534,2505.3441791822543,50.05341326205691,0.9358147486124172,9.947186428074586

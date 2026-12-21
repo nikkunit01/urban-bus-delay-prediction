@@ -1,0 +1,2 @@
+route,train_end,test_start,train_samples,test_samples,target_cap_sec,cv_mae_sec,test_mae_sec,test_mse_sec2,test_r2
+S.F. DA PAOLA --> VANNUCCI,2023-10-09,2023-10-10,2964,712,768.7399999999998,39.67985803376577,37.277533828673064,3496.767706568275,0.8886271610009402

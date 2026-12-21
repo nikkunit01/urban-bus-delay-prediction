@@ -1,0 +1,2 @@
+model,route_label,route_name,train_samples,test_samples,target_cap_seconds,MAE,MSE,RMSE,R2
+Historical Average,Route 1,DANTE --> ROTONDA,4435,1062,606.3199999999997,82.23781134648773,10069.94544190193,100.3491177933415,0.009891538684136059

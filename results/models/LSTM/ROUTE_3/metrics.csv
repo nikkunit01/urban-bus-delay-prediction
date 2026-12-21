@@ -1,0 +1,2 @@
+model,route_label,route_name,train_samples,test_samples,eligible_train_stops,eligible_test_stops,train_coverage_pct,test_coverage_pct,target_cap_seconds,best_epoch,best_validation_huber_loss,MAE,MSE,RMSE,R2
+LSTM,Route 3,S.F. DA PAOLA --> VANNUCCI,2963,711,2964,712,99.96626180836707,99.85955056179775,768.7399999999998,66,0.027240855653177607,45.386013230740936,4682.022865961735,68.42530866544729,0.8508433745476837

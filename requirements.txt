@@ -1,0 +1,28 @@
+# Numerical computing and data processing
+numpy==1.24.3
+pandas==1.5.3
+openpyxl==3.0.10
+
+# Data visualization
+matplotlib==3.7.1
+seaborn==0.12.2
+
+# Machine learning
+scikit-learn==1.2.2
+xgboost==2.1.4
+
+# Deep learning and graph neural networks
+torch==2.7.1
+torch-geometric==2.6.1
+networkx==2.8.4
+
+# Explainable AI
+shap==0.47.2
+
+# Geospatial analysis
+geopandas==1.0.1
+contextily==1.6.2
+
+# Weather data and calendar features
+requests==2.29.0
+holidays==0.73

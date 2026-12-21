@@ -1,0 +1,14 @@
+Feature,Pearson,Spearman,Observations,Feature_Type
+Lag_1_Delay,0.7378,0.7175,3676,Model
+LagMean_3,0.7113,0.7003,3676,Model
+Lag_2_Delay,0.4434,0.3641,3676,Model
+LagStd_3,0.4312,0.3332,3676,Model
+Beeline_Dist_From_Prev_m,0.2746,0.2609,3676,Model
+Route_Progress,0.2635,0.2248,3676,Model
+Time from the departure of the trip (sec),0.2626,0.4982,3674,Model
+Event_hour,0.1479,0.1429,3676,Model
+Is_Raining,0.0771,0.0521,3676,Model
+temperature,-0.0547,-0.0411,3676,Exploratory
+Is_Windy,-0.0223,-0.0241,3676,Model
+Is_Weekend,-0.0061,0.0028,3676,Model
+Is_Rush_Hour,-0.0031,0.0077,3676,Model

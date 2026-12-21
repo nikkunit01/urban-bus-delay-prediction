@@ -1,0 +1,5 @@
+Rain_Band,Total_Events,Valid_Delay_Count,Missing_Delay_Count,Mean_Delay_sec,Median_Delay_sec,Std_Delay_sec,P90_Delay_sec
+Dry (0),95911,9244,86667,153.0210,122.0000,490.9549,349.0000
+Light (0–2.5),28493,2708,25785,182.5439,142.0000,232.9549,431.3000
+Moderate (2.5–7.6),2509,237,2272,188.0675,163.0000,174.3453,378.2000
+Heavy (>7.6),0,0,0,,,,

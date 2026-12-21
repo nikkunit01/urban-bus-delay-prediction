@@ -1,0 +1,2 @@
+route,train_end,test_start,train_samples,test_samples,target_cap_sec,cv_mae_sec,test_mae_sec,test_mse_sec2,test_r2
+DANTE --> ROTONDA,2023-10-09,2023-10-10,4435,1062,606.3199999999997,28.77891419581325,24.493554995059966,1239.8525062626459,0.8780938323532298

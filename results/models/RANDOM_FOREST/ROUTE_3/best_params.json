@@ -1,0 +1,11 @@
+{
+  "n_estimators": 506,
+  "max_depth": 13,
+  "min_samples_split": 6,
+  "min_samples_leaf": 8,
+  "max_features": 0.8575800908021629,
+  "bootstrap": true,
+  "max_samples": null,
+  "random_state": 42,
+  "n_jobs": -1
+}

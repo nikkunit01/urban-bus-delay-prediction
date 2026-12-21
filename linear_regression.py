@@ -1,36 +1,33 @@
 
 """
-LSTM / GRU for AMT Genoa bus delay prediction.
+Linear/Ridge Regression for AMT Genoa bus delay prediction.
 
 Methodology:
-    - Fixed chronological holdout from 2023-10-10.
-    - Chronological internal training/validation split.
-    - All operational events retained for feature engineering.
-    - Sequences constructed within Bus_Trip_ID.
-    - Only observed stop-ending windows used for supervision.
+    - Fixed chronological train/test split.
+    - All valid operational events retained for feature engineering.
+    - Supervised training and evaluation on stops with observed delays.
+    - Train-only 99th-percentile target capping.
     - Consistent 12-feature specification.
-    - Training-only target capping, imputation and scaling.
-    - Huber loss, Adam optimizer and gradient clipping.
-    - Validation-based early stopping.
-    - Final refit on the complete development period.
-    - Temporal SHAP explainability.
-    - Explicit sequence coverage reporting.
+    - Train-only feature imputation and standardization.
+    - Binary features passed through without standardization.
+    - Independent evaluation for each selected route.
 
 Input:
     monthly_processed_bus_data.csv
 
-Dependency:
+Dependencies:
     Bus_data_cleaning_and_mapping.py
 
 Output:
-    results/models/LSTM/ROUTE_1/
-    results/models/LSTM/ROUTE_2/
-    results/models/LSTM/ROUTE_3/
+    results/models/LINEAR/ROUTE_1/
+    results/models/LINEAR/ROUTE_2/
+    results/models/LINEAR/ROUTE_3/
+
+    Ridge results are saved separately under results/models/RIDGE/.
 
 The original dataset is not modified.
 """
 
-import copy
 import json
 import logging
 from pathlib import Path
@@ -39,18 +36,18 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
-from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import (
     mean_absolute_error,
     mean_squared_error,
     r2_score,
 )
+from sklearn.preprocessing import StandardScaler
+from sklearn.impute import SimpleImputer
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.linear_model import LinearRegression, Ridge
 
-import torch
-import torch.nn as nn
-from torch.utils.data import TensorDataset, DataLoader
-
-from Bus_data_cleaning_and_mapping import feature_engineering
+from bus_data_cleaning_and_mapping import feature_engineering
 
 
 # ============================================================
@@ -58,12 +55,6 @@ from Bus_data_cleaning_and_mapping import feature_engineering
 # ============================================================
 
 CSV_PATH = Path("monthly_processed_bus_data.csv")
-
-TIME_COL = "event date and time"
-TARGET_COL = "Delay(sec)"
-EVENT_COL = "event type (EN)"
-ROUTE_COL = "Route_Name"
-TRIP_COL = "Bus_Trip_ID"
 
 ROUTES = {
     "Route 1": "DANTE --> ROTONDA",
@@ -75,6 +66,11 @@ ROUTES = {
 selected_route_label = "All"
 
 TEST_START = pd.Timestamp("2023-10-10 00:00:00")
+
+TIME_COL = "event date and time"
+TARGET_COL = "Delay(sec)"
+EVENT_COL = "event type (EN)"
+ROUTE_COL = "Route_Name"
 
 STOP_TARGETS = [
     "Stop (scheduled)",
@@ -91,42 +87,19 @@ VALID_EVENTS = [
 ]
 
 TARGET_QUANTILE = 0.99
-VALIDATION_FRACTION = 0.15
 
-# Model configuration
-RNN_TYPE = "LSTM"           # "LSTM" or "GRU"
-WINDOW = 6
-HIDDEN_SIZE = 64
-NUM_LAYERS = 1
-DROPOUT = 0.2
+USE_RIDGE = False
+RIDGE_ALPHA = 1.0
 
-EPOCHS = 100
-BATCH_SIZE = 128
-SEED = 123
-
-LEARNING_RATE = 1e-3
-WEIGHT_DECAY = 1e-4
-HUBER_BETA = 0.1
-GRAD_CLIP = 5.0
-
-PATIENCE = 10
-MIN_DELTA = 1e-5
-
-LR_FACTOR = 0.5
-LR_PATIENCE = 3
-MIN_LR = 1e-5
-
-DEVICE = torch.device(
-    "cuda" if torch.cuda.is_available() else "cpu"
+MODEL_NAME = (
+    "Ridge Regression"
+    if USE_RIDGE
+    else "Linear Regression"
 )
 
-OUTPUT_ROOT = Path("results/models") / RNN_TYPE.upper()
-
-# SHAP configuration
-RUN_SHAP = True
-SHAP_BACKGROUND_SIZE = 200
-SHAP_SAMPLE_SIZE = 200
-SHAP_NSAMPLES = 200
+OUTPUT_ROOT = Path("results/models") / (
+    "RIDGE" if USE_RIDGE else "LINEAR"
+)
 
 SHOW_PLOTS = False
 FIGURE_DPI = 300
@@ -141,7 +114,7 @@ logging.basicConfig(
 # 2. Final feature specification
 # ============================================================
 
-CONT_NUM_FEATURES = [
+NUM_FEATURES = [
     "Time from the departure of the trip (sec)",
     "Event_hour",
     "Lag_1_Delay",
@@ -152,33 +125,22 @@ CONT_NUM_FEATURES = [
     "LagStd_3",
 ]
 
-BIN_FEATURES = [
+BINARY_FEATURES = [
     "Is_Rush_Hour",
     "Is_Raining",
     "Is_Windy",
     "Is_Weekend",
 ]
 
-FEATURES = CONT_NUM_FEATURES + BIN_FEATURES
+FEATURES = NUM_FEATURES + BINARY_FEATURES
 
 
 # ============================================================
-# 3. Reproducibility and figure saving
+# 3. Figure saving
 # ============================================================
-
-def set_seed(seed=SEED):
-
-    np.random.seed(seed)
-    torch.manual_seed(seed)
-
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(seed)
-
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
-
 
 def save_figure(filename, output_dir):
+    """Save the current figure and optionally display it."""
 
     plt.tight_layout()
 
@@ -195,10 +157,11 @@ def save_figure(filename, output_dir):
 
 
 # ============================================================
-# 4. Load operational data
+# 4. Load and prepare dataset
 # ============================================================
 
 def load_data():
+    """Load operational events without dropping missing delays."""
 
     if not CSV_PATH.exists():
         raise FileNotFoundError(
@@ -234,40 +197,52 @@ def load_data():
         "Is_Windy",
     ]
 
-    missing = [
-        c for c in required_columns
-        if c not in df.columns
+    missing_columns = [
+        col for col in required_columns
+        if col not in df.columns
     ]
 
-    if missing:
+    if missing_columns:
         raise KeyError(
-            f"Missing required columns: {missing}"
+            f"Missing required columns: {missing_columns}"
         )
 
+    # Parse timestamps.
     df[TIME_COL] = pd.to_datetime(
         df[TIME_COL],
         errors="coerce",
     )
 
+    # Convert delays to finite numeric values.
     df[TARGET_COL] = pd.to_numeric(
         df[TARGET_COL],
         errors="coerce",
     ).replace([np.inf, -np.inf], np.nan)
 
+    invalid_timestamps = int(
+        df[TIME_COL].isna().sum()
+    )
+
     logging.info(
         "Invalid timestamps: %s",
-        f"{df[TIME_COL].isna().sum():,}",
+        f"{invalid_timestamps:,}",
     )
 
     # Remove invalid timestamps only.
-    # Preserve missing delays for feature engineering.
-    df = df.dropna(subset=[TIME_COL])
+    # Missing delays must remain for feature engineering.
+    df = df.dropna(subset=[TIME_COL]).copy()
 
+    # Retain selected routes.
     df = df.loc[
         df[ROUTE_COL].isin(ROUTES.values())
-        & df[EVENT_COL].isin(VALID_EVENTS)
     ].copy()
 
+    # Retain all valid operational events.
+    df = df.loc[
+        df[EVENT_COL].isin(VALID_EVENTS)
+    ].copy()
+
+    # Derive temporal features directly from timestamps.
     df["Event_hour"] = (
         df[TIME_COL].dt.hour.astype("int8")
     )
@@ -281,19 +256,13 @@ def load_data():
         kind="mergesort",
     ).reset_index(drop=True)
 
-    # Stable row identifier for common-sample comparisons.
-    df["_Event_Row_ID"] = np.arange(
-        len(df),
-        dtype=np.int64,
-    )
-
     logging.info(
-        "Operational events: %s",
+        "Operational events across selected routes: %s",
         f"{len(df):,}",
     )
 
     logging.info(
-        "Missing delays retained for FE: %s",
+        "Missing delays retained for feature engineering: %s",
         f"{df[TARGET_COL].isna().sum():,}",
     )
 
@@ -301,326 +270,201 @@ def load_data():
 
 
 # ============================================================
-# 5. Chronological validation split
+# 5. Build stops-only supervised tables
 # ============================================================
 
-def split_development(development_raw):
-
-    timestamps = (
-        development_raw[TIME_COL]
-        .drop_duplicates()
-        .sort_values()
-        .to_numpy()
-    )
-
-    if len(timestamps) < 2:
-        raise ValueError(
-            "Insufficient timestamps for validation."
-        )
-
-    split_idx = int(
-        len(timestamps) * (1 - VALIDATION_FRACTION)
-    )
-
-    split_idx = min(
-        max(split_idx, 1),
-        len(timestamps) - 1,
-    )
-
-    validation_start = pd.Timestamp(
-        timestamps[split_idx]
-    )
-
-    train_raw = development_raw.loc[
-        development_raw[TIME_COL] < validation_start
-    ].copy()
-
-    val_raw = development_raw.loc[
-        development_raw[TIME_COL] >= validation_start
-    ].copy()
-
-    if train_raw.empty or val_raw.empty:
-        raise ValueError(
-            "Empty internal training/validation partition."
-        )
-
-    return train_raw, val_raw, validation_start
-
-
-# ============================================================
-# 6. Trip-aware sequence construction
-# ============================================================
-
-def make_windows(table, X_tab, target_cap, partition_name):
+def build_ml_table(fe_df):
     """
-    Construct full-length sequences within individual trips.
-
-    All operational events may appear as sequence inputs.
-    Only windows ending at stops with observed delays are
-    retained for supervised training or evaluation.
-
-    Missing delays are never converted into target zeros.
+    Retain only eligible stop events with observed targets.
+    Require the complete final feature specification.
     """
 
-    required = [
-        TRIP_COL,
-        TIME_COL,
-        EVENT_COL,
-        TARGET_COL,
-        "_Event_Row_ID",
-    ]
+    required = FEATURES + [TARGET_COL, EVENT_COL]
 
     missing = [
-        c for c in required
-        if c not in table.columns
+        col for col in required
+        if col not in fe_df.columns
     ]
 
     if missing:
         raise KeyError(
-            f"Missing windowing columns: {missing}"
+            f"Missing engineered features: {missing}"
         )
 
-    if table[TRIP_COL].isna().any():
-        raise ValueError(
-            "Missing Bus_Trip_ID values after FE."
-        )
-
-    if not table.index.is_unique:
-        raise ValueError(
-            "Non-unique table index before windowing."
-        )
-
-    if not table.index.equals(X_tab.index):
-        raise ValueError(
-            "Feature and operational table indices differ."
-        )
-
-    eligible_mask = (
-        table[EVENT_COL].isin(STOP_TARGETS)
-        & table[TARGET_COL].notna()
+    mask = (
+        fe_df[EVENT_COL].isin(STOP_TARGETS)
+        & fe_df[TARGET_COL].notna()
     )
 
-    eligible_stops = int(
-        eligible_mask.sum()
+    out = fe_df.loc[
+        mask,
+        FEATURES + [TARGET_COL],
+    ].copy()
+
+    for col in FEATURES:
+        out[col] = pd.to_numeric(
+            out[col],
+            errors="coerce",
+        ).replace([np.inf, -np.inf], np.nan)
+
+    # Invalid binary values are treated as missing,
+    # not silently interpreted as valid binary flags.
+    for col in BINARY_FEATURES:
+        out[col] = out[col].where(
+            out[col].isin([0, 1])
+        )
+
+    return out
+
+
+# ============================================================
+# 6. Route-specific model
+# ============================================================
+
+def run_route(base_data, route_label):
+    """Fit and evaluate Linear/Ridge Regression for one route."""
+
+    selected_route = ROUTES[route_label]
+
+    output_dir = OUTPUT_ROOT / (
+        route_label.upper().replace(" ", "_")
     )
 
-    sequences = []
-    targets = []
-    timestamps = []
-    event_ids = []
+    output_dir.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
 
-    total_possible_windows = 0
+    df = base_data.loc[
+        base_data[ROUTE_COL] == selected_route
+    ].copy()
 
-    for _, group in table.groupby(
-        TRIP_COL,
-        sort=False,
-    ):
-
-        group = group.sort_values(
-            TIME_COL,
-            kind="mergesort",
-        )
-
-        if len(group) < WINDOW:
-            continue
-
-        Xi = X_tab.loc[
-            group.index,
-            FEATURES,
-        ].to_numpy(dtype=np.float32)
-
-        yi = group[TARGET_COL].to_numpy(
-            dtype=float
-        )
-
-        mi = (
-            group[EVENT_COL].isin(STOP_TARGETS)
-            & group[TARGET_COL].notna()
-        ).to_numpy()
-
-        ti = group[TIME_COL].to_numpy()
-
-        ids = group["_Event_Row_ID"].to_numpy(
-            dtype=np.int64
-        )
-
-        total_possible_windows += (
-            len(group) - WINDOW + 1
-        )
-
-        for i in range(WINDOW - 1, len(group)):
-
-            # Equivalent to stop-only masked supervision,
-            # without calculating loss on invalid targets.
-            if not mi[i]:
-                continue
-
-            sequences.append(
-                Xi[i - WINDOW + 1:i + 1]
-            )
-
-            targets.append(yi[i])
-            timestamps.append(ti[i])
-            event_ids.append(ids[i])
-
-    if not sequences:
+    if df.empty:
         raise ValueError(
-            f"No eligible sequences in {partition_name}."
+            f"No operational events for {selected_route}"
         )
 
-    X = np.stack(sequences).astype(
-        np.float32
+    df = df.sort_values(
+        TIME_COL,
+        kind="mergesort",
     )
 
-    y_seconds = np.asarray(
-        targets,
-        dtype=np.float64,
-    )
+    print("\n" + "=" * 70)
+    print(f"{MODEL_NAME.upper()} — {route_label}")
+    print(selected_route)
+    print("=" * 70)
 
-    timestamps = np.asarray(
-        timestamps,
-        dtype="datetime64[ns]",
-    )
+    # ========================================================
+    # 7. Fixed chronological split
+    # ========================================================
 
-    event_ids = np.asarray(
-        event_ids,
-        dtype=np.int64,
-    )
+    train_raw = df.loc[
+        df[TIME_COL] < TEST_START
+    ].copy()
 
-    # Restore global chronological order after grouping.
-    order = np.argsort(
-        timestamps,
-        kind="stable",
-    )
+    test_raw = df.loc[
+        df[TIME_COL] >= TEST_START
+    ].copy()
 
-    X = X[order]
-    y_seconds = y_seconds[order]
-    timestamps = timestamps[order]
-    event_ids = event_ids[order]
-
-    y_normalized = (
-        y_seconds / target_cap
-    ).astype(np.float32)
-
-    if not np.isfinite(X).all():
+    if train_raw.empty or test_raw.empty:
         raise ValueError(
-            f"Nonfinite sequence features: {partition_name}"
+            f"Empty chronological split for {route_label}"
         )
 
-    if not np.isfinite(y_normalized).all():
-        raise ValueError(
-            f"Nonfinite sequence targets: {partition_name}"
-        )
-
-    if len(np.unique(event_ids)) != len(event_ids):
-        raise ValueError(
-            "Duplicate sequence endpoint identifiers."
-        )
-
-    coverage = {
-        "partition": partition_name,
-        "operational_events": len(table),
-        "unique_trips": int(
-            table[TRIP_COL].nunique()
-        ),
-        "possible_full_windows": total_possible_windows,
-        "eligible_labeled_stops": eligible_stops,
-        "supervised_windows": len(X),
-        "excluded_labeled_stops": (
-            eligible_stops - len(X)
-        ),
-        "coverage_pct": (
-            100.0 * len(X) / eligible_stops
-            if eligible_stops > 0 else 0.0
-        ),
-    }
+    print("\n--- Operational Dataset ---")
+    print(f"Total events:    {len(df):,}")
+    print(f"Training events: {len(train_raw):,}")
+    print(f"Testing events:  {len(test_raw):,}")
 
     print(
-        f"{partition_name}: "
-        f"Shape={X.shape} | "
-        f"Eligible stops={eligible_stops:,} | "
-        f"Coverage={coverage['coverage_pct']:.2f}%"
+        "Training missing delays:",
+        f"{train_raw[TARGET_COL].isna().sum():,}",
     )
 
-    return {
-        "X": X,
-        "y": y_normalized,
-        "y_seconds": y_seconds,
-        "timestamps": timestamps,
-        "event_ids": event_ids,
-        "coverage": coverage,
-    }
-
-
-# ============================================================
-# 7. Train-only feature preprocessing
-# ============================================================
-
-def prepare_split(
-    train_raw,
-    eval_raw,
-    train_name,
-    eval_name,
-):
-
-    train_raw = train_raw.copy().sort_values(
-        TIME_COL,
-        kind="mergesort",
+    print(
+        "Testing missing delays:",
+        f"{test_raw[TARGET_COL].isna().sum():,}",
     )
 
-    eval_raw = eval_raw.copy().sort_values(
-        TIME_COL,
-        kind="mergesort",
+    print("\nTraining period:")
+    print(
+        f"{train_raw[TIME_COL].min()} "
+        f"to {train_raw[TIME_COL].max()}"
     )
 
-    if train_raw.empty or eval_raw.empty:
-        raise ValueError(
-            "Empty preprocessing partition."
-        )
+    print("\nTesting period:")
+    print(
+        f"{test_raw[TIME_COL].min()} "
+        f"to {test_raw[TIME_COL].max()}"
+    )
 
-    if (
-        train_raw[TIME_COL].max()
-        >= eval_raw[TIME_COL].min()
-    ):
-        raise ValueError(
-            "Training/evaluation timestamps overlap."
-        )
+    # ========================================================
+    # 8. Train-only target capping
+    # ========================================================
 
-    train_mask = (
+    train_target_mask = (
         train_raw[EVENT_COL].isin(STOP_TARGETS)
         & train_raw[TARGET_COL].notna()
     )
 
-    if not train_mask.any():
+    test_target_mask = (
+        test_raw[EVENT_COL].isin(STOP_TARGETS)
+        & test_raw[TARGET_COL].notna()
+    )
+
+    expected_train_samples = int(
+        train_target_mask.sum()
+    )
+
+    expected_test_samples = int(
+        test_target_mask.sum()
+    )
+
+    if (
+        expected_train_samples == 0
+        or expected_test_samples == 0
+    ):
         raise ValueError(
-            "No observed training stop targets."
+            f"No observed stop targets for {route_label}"
         )
 
-    # Fit target cap using training stop targets only.
-    target_cap = float(
-        train_raw.loc[train_mask, TARGET_COL]
+    delay_q99 = float(
+        train_raw.loc[
+            train_target_mask,
+            TARGET_COL,
+        ]
         .clip(lower=0)
         .quantile(TARGET_QUANTILE)
     )
 
-    if (
-        not np.isfinite(target_cap)
-        or target_cap <= 0
-    ):
+    if not np.isfinite(delay_q99) or delay_q99 < 0:
         raise ValueError(
-            f"Invalid target cap: {target_cap}"
+            f"Invalid target cap: {delay_q99}"
         )
 
-    # Apply the training-derived cap.
-    # Missing targets remain missing.
-    for d in (train_raw, eval_raw):
+    # Apply the same training-derived cap to both
+    # operational streams while preserving missing values.
+    train_raw[TARGET_COL] = (
+        train_raw[TARGET_COL]
+        .clip(lower=0, upper=delay_q99)
+    )
 
-        d[TARGET_COL] = d[TARGET_COL].clip(
-            lower=0,
-            upper=target_cap,
-        )
+    test_raw[TARGET_COL] = (
+        test_raw[TARGET_COL]
+        .clip(lower=0, upper=delay_q99)
+    )
 
-    # Centralized feature engineering.
+    print("\n--- Target Capping ---")
+    print(f"Training target q99: {delay_q99:.2f} sec")
+
+    # ========================================================
+    # 9. Centralized feature engineering
+    # ========================================================
+
+    logging.info(
+        "Feature engineering — training data..."
+    )
+
     train_fe, upstream_cap, delay_map, route_params = (
         feature_engineering(
             train_raw,
@@ -629,8 +473,12 @@ def prepare_split(
         )
     )
 
-    eval_fe, _, _, _ = feature_engineering(
-        eval_raw,
+    logging.info(
+        "Feature engineering — testing data..."
+    )
+
+    test_fe, _, _, _ = feature_engineering(
+        test_raw,
         upstream_norm_cap=upstream_cap,
         avg_delay_lookup=delay_map,
         route_params=route_params,
@@ -638,709 +486,421 @@ def prepare_split(
         add_rolling=True,
     )
 
-    required = FEATURES + [
-        TRIP_COL,
-        TARGET_COL,
-        EVENT_COL,
-        TIME_COL,
-        "_Event_Row_ID",
-    ]
+    # ========================================================
+    # 10. Stops-only supervised datasets
+    # ========================================================
 
-    for name, d, raw in [
-        (train_name, train_fe, train_raw),
-        (eval_name, eval_fe, eval_raw),
-    ]:
+    train_tbl = build_ml_table(train_fe)
+    test_tbl = build_ml_table(test_fe)
 
-        missing = [
-            c for c in required
-            if c not in d.columns
-        ]
-
-        if missing:
-            raise KeyError(
-                f"{name}: missing columns {missing}"
-            )
-
-        if len(d) != len(raw):
-            raise RuntimeError(
-                f"{name}: event count changed during FE."
-            )
-
-        expected_ids = np.sort(
-            raw["_Event_Row_ID"].to_numpy()
+    if train_tbl.empty or test_tbl.empty:
+        raise ValueError(
+            f"Empty supervised dataset for {route_label}"
         )
 
-        actual_ids = np.sort(
-            d["_Event_Row_ID"].to_numpy()
+    # Verify that feature engineering has not changed
+    # the number of eligible observed targets.
+    if len(train_tbl) != expected_train_samples:
+        raise RuntimeError(
+            "Training target count changed during "
+            "feature engineering."
         )
 
-        if not np.array_equal(
-            expected_ids,
-            actual_ids,
-        ):
-            raise RuntimeError(
-                f"{name}: event identities changed during FE."
-            )
+    if len(test_tbl) != expected_test_samples:
+        raise RuntimeError(
+            "Testing target count changed during "
+            "feature engineering."
+        )
 
-        expected_targets = (
-            raw[EVENT_COL].isin(STOP_TARGETS)
-            & raw[TARGET_COL].notna()
-        ).sum()
+    print("\n--- Supervised Dataset ---")
 
-        actual_targets = (
-            d[EVENT_COL].isin(STOP_TARGETS)
-            & d[TARGET_COL].notna()
-        ).sum()
+    print(
+        f"Total labeled stop events: "
+        f"{len(train_tbl) + len(test_tbl):,}"
+    )
 
-        if expected_targets != actual_targets:
-            raise RuntimeError(
-                f"{name}: target count changed during FE."
-            )
+    print(f"Training samples: {len(train_tbl):,}")
+    print(f"Testing samples:  {len(test_tbl):,}")
 
-    train_tbl = train_fe[
-        required
-    ].copy()
+    X_train = train_tbl[FEATURES].copy()
+    X_test = test_tbl[FEATURES].copy()
 
-    eval_tbl = eval_fe[
-        required
-    ].copy()
+    y_train = train_tbl[TARGET_COL].to_numpy(
+        dtype=float
+    )
 
-    X_train = train_tbl[
-        FEATURES
-    ].copy()
+    y_test = test_tbl[TARGET_COL].to_numpy(
+        dtype=float
+    )
 
-    X_eval = eval_tbl[
-        FEATURES
-    ].copy()
+    # ========================================================
+    # 11. Feature diagnostics
+    # ========================================================
 
-    # Numeric validation.
-    for X in (X_train, X_eval):
-
-        for col in FEATURES:
-
-            X[col] = pd.to_numeric(
-                X[col],
-                errors="coerce",
-            ).replace(
-                [np.inf, -np.inf],
-                np.nan,
-            )
-
-        for col in BIN_FEATURES:
-
-            X[col] = X[col].where(
-                X[col].isin([0, 1])
-            )
-
-    diagnostics = pd.DataFrame({
+    feature_diagnostics = pd.DataFrame({
         "feature": FEATURES,
-        "train_missing": [
-            int(X_train[c].isna().sum())
-            for c in FEATURES
+        "feature_type": [
+            "numerical" if col in NUM_FEATURES
+            else "binary"
+            for col in FEATURES
         ],
-        "eval_missing": [
-            int(X_eval[c].isna().sum())
-            for c in FEATURES
+        "train_missing": [
+            int(X_train[col].isna().sum())
+            for col in FEATURES
+        ],
+        "test_missing": [
+            int(X_test[col].isna().sum())
+            for col in FEATURES
         ],
         "train_unique_values": [
-            int(X_train[c].nunique())
-            for c in FEATURES
+            int(X_train[col].nunique())
+            for col in FEATURES
         ],
     })
 
+    feature_diagnostics.to_csv(
+        output_dir / "feature_diagnostics.csv",
+        index=False,
+    )
+
+    # Do not silently drop completely missing features.
     all_missing = [
-        c for c in FEATURES
-        if X_train[c].isna().all()
+        col for col in FEATURES
+        if X_train[col].isna().all()
     ]
 
     if all_missing:
         raise ValueError(
-            f"Completely missing features: {all_missing}"
+            f"Completely missing training features: "
+            f"{all_missing}"
         )
 
-    # Imputation fitted on training operational events.
-    imputation_values = {}
-
-    for col in FEATURES:
-
-        if col in BIN_FEATURES:
-
-            value = float(
-                X_train[col].mode().iloc[0]
-            )
-
-        else:
-
-            value = float(
-                X_train[col].median()
-            )
-
-        imputation_values[col] = value
-
-        X_train[col] = X_train[col].fillna(value)
-        X_eval[col] = X_eval[col].fillna(value)
-
-    # Standardize continuous predictors only.
-    scaler = StandardScaler()
-
-    train_scaled = pd.DataFrame(
-        scaler.fit_transform(
-            X_train[CONT_NUM_FEATURES]
-        ),
-        index=X_train.index,
-        columns=CONT_NUM_FEATURES,
-    )
-
-    eval_scaled = pd.DataFrame(
-        scaler.transform(
-            X_eval[CONT_NUM_FEATURES]
-        ),
-        index=X_eval.index,
-        columns=CONT_NUM_FEATURES,
-    )
-
-    # Binary variables remain 0/1.
-    X_train_tab = pd.concat(
-        [
-            train_scaled,
-            X_train[BIN_FEATURES].astype(float),
-        ],
-        axis=1,
-    )[FEATURES]
-
-    X_eval_tab = pd.concat(
-        [
-            eval_scaled,
-            X_eval[BIN_FEATURES].astype(float),
-        ],
-        axis=1,
-    )[FEATURES]
-
-    train_seq = make_windows(
-        train_tbl,
-        X_train_tab,
-        target_cap,
-        train_name,
-    )
-
-    eval_seq = make_windows(
-        eval_tbl,
-        X_eval_tab,
-        target_cap,
-        eval_name,
-    )
-
-    preprocessing = {
-        "target_cap": target_cap,
-        "imputation_values": imputation_values,
-        "scaler_features": CONT_NUM_FEATURES,
-        "scaler_mean": scaler.mean_.tolist(),
-        "scaler_scale": scaler.scale_.tolist(),
-    }
-
-    return {
-        "train": train_seq,
-        "eval": eval_seq,
-        "target_cap": target_cap,
-        "preprocessing": preprocessing,
-        "diagnostics": diagnostics,
-    }
-
-
-# ============================================================
-# 8. LSTM / GRU architecture
-# ============================================================
-
-class RNNModel(nn.Module):
-
-    def __init__(
-        self,
-        in_dim,
-        hidden=HIDDEN_SIZE,
-        layers=NUM_LAYERS,
-        rnn_type=RNN_TYPE,
-    ):
-
-        super().__init__()
-
-        rnn_type = rnn_type.upper()
-
-        recurrent_dropout = (
-            0.0 if layers == 1 else DROPOUT
-        )
-
-        if rnn_type == "LSTM":
-
-            self.rnn = nn.LSTM(
-                input_size=in_dim,
-                hidden_size=hidden,
-                num_layers=layers,
-                batch_first=True,
-                dropout=recurrent_dropout,
-            )
-
-        elif rnn_type == "GRU":
-
-            self.rnn = nn.GRU(
-                input_size=in_dim,
-                hidden_size=hidden,
-                num_layers=layers,
-                batch_first=True,
-                dropout=recurrent_dropout,
-            )
-
-        else:
-
-            raise ValueError(
-                f"Unsupported RNN type: {rnn_type}"
-            )
-
-        self.head = nn.Sequential(
-            nn.Linear(hidden, 64),
-            nn.ReLU(),
-            nn.Dropout(DROPOUT),
-            nn.Linear(64, 1),
-        )
-
-    def forward(self, x):
-
-        out, _ = self.rnn(x)
-
-        # Final timestep of the sequence.
-        out = out[:, -1, :]
-
-        return self.head(out)
-
-
-# ============================================================
-# 9. DataLoader and epoch execution
-# ============================================================
-
-def make_loader(sequence_data, shuffle=False):
-
-    X = torch.from_numpy(
-        sequence_data["X"]
-    ).float()
-
-    y = torch.from_numpy(
-        sequence_data["y"]
-    ).float().unsqueeze(1)
-
-    dataset = TensorDataset(X, y)
-
-    generator = torch.Generator()
-    generator.manual_seed(SEED)
-
-    return DataLoader(
-        dataset,
-        batch_size=BATCH_SIZE,
-        shuffle=shuffle,
-        generator=generator,
-        num_workers=0,
-        pin_memory=(DEVICE.type == "cuda"),
-    )
-
-
-def run_epoch(
-    model,
-    loader,
-    loss_fn,
-    optimizer=None,
-):
-
-    training = optimizer is not None
-
-    model.train(training)
-
-    loss_sum = 0.0
-    sample_count = 0
-
-    with torch.set_grad_enabled(training):
-
-        for xb, yb in loader:
-
-            xb = xb.to(DEVICE)
-            yb = yb.to(DEVICE)
-
-            if training:
-                optimizer.zero_grad()
-
-            pred = model(xb)
-
-            # Every retained window has an observed
-            # stop target, so masking is unnecessary.
-            loss = loss_fn(pred, yb)
-
-            if not torch.isfinite(loss):
-                raise RuntimeError(
-                    "Nonfinite training/validation loss."
-                )
-
-            if training:
-
-                loss.backward()
-
-                torch.nn.utils.clip_grad_norm_(
-                    model.parameters(),
-                    max_norm=GRAD_CLIP,
-                )
-
-                optimizer.step()
-
-            batch_n = len(xb)
-
-            loss_sum += (
-                loss.item() * batch_n
-            )
-
-            sample_count += batch_n
-
-    if sample_count == 0:
-        raise ValueError("Empty epoch.")
-
-    return loss_sum / sample_count
-
-
-# ============================================================
-# 10. Validation-based epoch selection
-# ============================================================
-
-def select_best_epoch(prepared, output_dir):
-
-    set_seed()
-
-    train_loader = make_loader(
-        prepared["train"],
-        shuffle=True,
-    )
-
-    val_loader = make_loader(
-        prepared["eval"],
-        shuffle=False,
-    )
-
-    model = RNNModel(
-        in_dim=len(FEATURES)
-    ).to(DEVICE)
-
-    optimizer = torch.optim.Adam(
-        model.parameters(),
-        lr=LEARNING_RATE,
-        weight_decay=WEIGHT_DECAY,
-    )
-
-    loss_fn = nn.SmoothL1Loss(
-        beta=HUBER_BETA,
-        reduction="mean",
-    )
-
-    scheduler = (
-        torch.optim.lr_scheduler.ReduceLROnPlateau(
-            optimizer,
-            mode="min",
-            factor=LR_FACTOR,
-            patience=LR_PATIENCE,
-            min_lr=MIN_LR,
-        )
-    )
-
-    best_val = float("inf")
-    best_epoch = 0
-    patience_count = 0
-
-    history = []
-
-    print("\n--- Validation-Based Training ---")
-
-    for epoch in range(1, EPOCHS + 1):
-
-        current_lr = float(
-            optimizer.param_groups[0]["lr"]
-        )
-
-        train_loss = run_epoch(
-            model,
-            train_loader,
-            loss_fn,
-            optimizer,
-        )
-
-        val_loss = run_epoch(
-            model,
-            val_loader,
-            loss_fn,
-        )
-
-        history.append({
-            "epoch": epoch,
-            "train_huber_loss": train_loss,
-            "validation_huber_loss": val_loss,
-            "learning_rate": current_lr,
-        })
-
-        improved = (
-            val_loss < best_val - MIN_DELTA
-        )
-
-        if improved:
-
-            best_val = val_loss
-            best_epoch = epoch
-            patience_count = 0
-
-        else:
-
-            patience_count += 1
-
-        scheduler.step(val_loss)
-
-        print(
-            f"Epoch {epoch:03d}/{EPOCHS} | "
-            f"Train={train_loss:.6f} | "
-            f"Val={val_loss:.6f} | "
-            f"LR={current_lr:.6f}"
-            + (" *" if improved else ""),
-            flush=True,
-        )
-
-        if patience_count >= PATIENCE:
-
-            print(
-                f"Early stopping at epoch {epoch}."
-            )
-
-            break
-
-    if best_epoch == 0:
-        raise RuntimeError(
-            "No valid epoch was selected."
-        )
-
-    history_df = pd.DataFrame(history)
-
-    history_df.to_csv(
-        output_dir / "training_history.csv",
-        index=False,
-    )
-
-    # Preserve the validation-selected learning-rate
-    # schedule for the final refit.
-    selected_lr_schedule = [
-        row["learning_rate"]
-        for row in history[:best_epoch]
-    ]
-
-    print(f"\nBest epoch: {best_epoch}")
-
+    print("\n--- Feature Specification ---")
+    print(f"Total features: {len(FEATURES)}")
+    print("Standardized numerical features:")
+    print(NUM_FEATURES)
+    print("Binary passthrough features:")
+    print(BINARY_FEATURES)
+
+    print("\nFeature diagnostics:")
     print(
-        f"Best validation Huber loss: "
-        f"{best_val:.6f}"
+        feature_diagnostics.to_string(index=False)
     )
 
-    return (
-        best_epoch,
-        best_val,
-        selected_lr_schedule,
-        history_df,
+    # ========================================================
+    # 12. Leakage-safe preprocessing pipeline
+    # ========================================================
+
+    numerical_pipeline = Pipeline([
+        (
+            "imputer",
+            SimpleImputer(strategy="median"),
+        ),
+        (
+            "scaler",
+            StandardScaler(),
+        ),
+    ])
+
+    # Binary features are not standardized.
+    # Missing binary values use the training mode.
+    binary_pipeline = Pipeline([
+        (
+            "imputer",
+            SimpleImputer(strategy="most_frequent"),
+        ),
+    ])
+
+    preprocessor = ColumnTransformer(
+        transformers=[
+            (
+                "num",
+                numerical_pipeline,
+                NUM_FEATURES,
+            ),
+            (
+                "bin",
+                binary_pipeline,
+                BINARY_FEATURES,
+            ),
+        ],
+        remainder="drop",
     )
 
-
-# ============================================================
-# 11. Final model refit
-# ============================================================
-
-def refit_model(
-    train_data,
-    lr_schedule,
-    output_dir,
-):
-
-    set_seed()
-
-    train_loader = make_loader(
-        train_data,
-        shuffle=True,
+    model = (
+        Ridge(alpha=RIDGE_ALPHA)
+        if USE_RIDGE
+        else LinearRegression()
     )
 
-    # Fresh initialization.
-    # No validation-trained weights are reused.
-    model = RNNModel(
-        in_dim=len(FEATURES)
-    ).to(DEVICE)
+    pipe = Pipeline([
+        ("preprocessor", preprocessor),
+        ("model", model),
+    ])
 
-    optimizer = torch.optim.Adam(
-        model.parameters(),
-        lr=LEARNING_RATE,
-        weight_decay=WEIGHT_DECAY,
+    # Both preprocessing and regression are fitted
+    # exclusively on the training data.
+    logging.info("Fitting %s...", MODEL_NAME)
+
+    pipe.fit(X_train, y_train)
+
+    # ========================================================
+    # 13. Holdout evaluation
+    # ========================================================
+
+    y_pred = pipe.predict(X_test)
+
+    y_pred = np.clip(
+        y_pred,
+        0,
+        delay_q99,
     )
 
-    loss_fn = nn.SmoothL1Loss(
-        beta=HUBER_BETA,
-        reduction="mean",
+    mae = float(
+        mean_absolute_error(y_test, y_pred)
     )
 
-    history = []
-
-    print("\n--- Final Development-Period Refit ---")
-
-    for epoch, lr in enumerate(
-        lr_schedule,
-        start=1,
-    ):
-
-        # Replay the validation-selected LR schedule.
-        # The test set is never used for scheduling.
-        for group in optimizer.param_groups:
-            group["lr"] = lr
-
-        train_loss = run_epoch(
-            model,
-            train_loader,
-            loss_fn,
-            optimizer,
-        )
-
-        history.append({
-            "epoch": epoch,
-            "train_huber_loss": train_loss,
-            "learning_rate": lr,
-        })
-
-        print(
-            f"Refit {epoch:03d}/{len(lr_schedule)} | "
-            f"Train={train_loss:.6f} | "
-            f"LR={lr:.6f}",
-            flush=True,
-        )
-
-    pd.DataFrame(history).to_csv(
-        output_dir / "refit_history.csv",
-        index=False,
+    mse = float(
+        mean_squared_error(y_test, y_pred)
     )
 
-    # Save portable CPU model weights.
-    cpu_state = {
-        name: tensor.detach().cpu()
-        for name, tensor in model.state_dict().items()
-    }
+    rmse = float(np.sqrt(mse))
 
-    torch.save(
-        cpu_state,
-        output_dir / f"best_{RNN_TYPE.lower()}.pt",
+    r2 = float(
+        r2_score(y_test, y_pred)
     )
 
-    return model
+    print("\n--- Holdout Performance ---")
+    print(f"MAE:  {mae:.2f} sec")
+    print(f"MSE:  {mse:.2f} sec²")
+    print(f"RMSE: {rmse:.2f} sec")
+    print(f"R²:   {r2:.4f}")
 
+    # ========================================================
+    # 14. Error percentiles
+    # ========================================================
 
-# ============================================================
-# 12. Batched holdout prediction
-# ============================================================
-
-def predict_sequences(model, sequence_data):
-
-    loader = make_loader(
-        sequence_data,
-        shuffle=False,
-    )
-
-    predictions = []
-
-    model.eval()
-
-    with torch.no_grad():
-
-        for xb, _ in loader:
-
-            xb = xb.to(DEVICE)
-
-            pred = model(xb)
-
-            predictions.append(
-                pred.cpu().numpy().ravel()
-            )
-
-    predictions = np.concatenate(
-        predictions
-    )
-
-    if not np.isfinite(predictions).all():
-        raise RuntimeError(
-            "Nonfinite holdout predictions."
-        )
-
-    return predictions
-
-
-# ============================================================
-# 13. Performance figures
-# ============================================================
-
-def plot_results(
-    y_true,
-    y_pred,
-    history,
-    best_epoch,
-    metrics,
-    route_label,
-    output_dir,
-):
-
-    mae = metrics["MAE"]
-    rmse = metrics["RMSE"]
-    r2 = metrics["R2"]
-
-    signed_errors = y_pred - y_true
+    signed_errors = y_pred - y_test
     absolute_errors = np.abs(signed_errors)
 
-    # --------------------------------------------------------
-    # 01. Training and validation curves
-    # --------------------------------------------------------
+    percentiles = [50, 75, 90, 95, 99]
 
-    plt.figure(figsize=(9, 6))
+    error_percentiles_df = pd.DataFrame({
+        "percentile": percentiles,
+        "absolute_error_seconds": np.percentile(
+            absolute_errors,
+            percentiles,
+        ),
+    })
 
-    plt.plot(
-        history["epoch"],
-        history["train_huber_loss"],
-        label="Training",
+    print("\n--- Absolute Error Percentiles ---")
+
+    print(
+        error_percentiles_df.to_string(
+            index=False,
+            float_format=lambda x: f"{x:.2f}",
+        )
     )
 
-    plt.plot(
-        history["epoch"],
-        history["validation_huber_loss"],
-        label="Validation",
+    error_percentiles_df.to_csv(
+        output_dir / "error_percentiles.csv",
+        index=False,
     )
 
-    plt.axvline(
-        best_epoch,
-        color="red",
-        linestyle="--",
-        label=f"Selected epoch = {best_epoch}",
+    # ========================================================
+    # 15. Regression coefficients
+    # ========================================================
+
+    fitted_model = pipe.named_steps["model"]
+
+    coefficients = np.asarray(
+        fitted_model.coef_
+    ).ravel()
+
+    if len(coefficients) != len(FEATURES):
+        raise RuntimeError(
+            "Coefficient count does not match feature count."
+        )
+
+    coefficients_df = pd.DataFrame({
+        "feature": FEATURES,
+        "coefficient": coefficients,
+        "feature_type": [
+            "standardized_numerical"
+            if col in NUM_FEATURES
+            else "binary_passthrough"
+            for col in FEATURES
+        ],
+    })
+
+    coefficients_df["absolute_coefficient"] = (
+        coefficients_df["coefficient"].abs()
     )
 
-    plt.xlabel("Epoch")
-    plt.ylabel("Huber Loss (Normalized Target)")
-
-    plt.title(
-        f"{RNN_TYPE} — {route_label}\n"
-        "Chronological Training and Validation"
+    coefficients_df = (
+        coefficients_df
+        .sort_values(
+            "absolute_coefficient",
+            ascending=False,
+        )
+        .reset_index(drop=True)
     )
 
-    plt.legend()
-    plt.grid(alpha=0.25)
-
-    save_figure(
-        "01_training_curve.png",
-        output_dir,
+    coefficients_df.to_csv(
+        output_dir / "coefficients.csv",
+        index=False,
     )
 
-    # --------------------------------------------------------
-    # 02. Predicted vs actual
-    # --------------------------------------------------------
+    print("\n--- Regression Coefficients ---")
+
+    print(
+        coefficients_df.to_string(
+            index=False,
+            float_format=lambda x: f"{x:.4f}",
+        )
+    )
+
+    print(
+        f"\nIntercept: "
+        f"{float(fitted_model.intercept_):.4f}"
+    )
+
+    # ========================================================
+    # 16. Save metrics and model configuration
+    # ========================================================
+
+    metrics = {
+        "model": MODEL_NAME,
+        "route_label": route_label,
+        "route_name": selected_route,
+        "train_samples": len(train_tbl),
+        "test_samples": len(test_tbl),
+        "target_cap_seconds": delay_q99,
+        "MAE": mae,
+        "MSE": mse,
+        "RMSE": rmse,
+        "R2": r2,
+    }
+
+    pd.DataFrame([metrics]).to_csv(
+        output_dir / "metrics.csv",
+        index=False,
+    )
+
+    fitted_preprocessor = (
+        pipe.named_steps["preprocessor"]
+    )
+
+    fitted_num_pipeline = (
+        fitted_preprocessor
+        .named_transformers_["num"]
+    )
+
+    fitted_bin_pipeline = (
+        fitted_preprocessor
+        .named_transformers_["bin"]
+    )
+
+    num_imputer = (
+        fitted_num_pipeline.named_steps["imputer"]
+    )
+
+    scaler = (
+        fitted_num_pipeline.named_steps["scaler"]
+    )
+
+    bin_imputer = (
+        fitted_bin_pipeline.named_steps["imputer"]
+    )
+
+    model_config = {
+        "model": MODEL_NAME,
+        "dataset": CSV_PATH.name,
+        "route_label": route_label,
+        "route_name": selected_route,
+        "use_ridge": USE_RIDGE,
+        "ridge_alpha": (
+            RIDGE_ALPHA if USE_RIDGE else None
+        ),
+        "test_start": str(TEST_START),
+        "train_start": str(train_raw[TIME_COL].min()),
+        "train_end": str(train_raw[TIME_COL].max()),
+        "test_end": str(test_raw[TIME_COL].max()),
+        "valid_events": VALID_EVENTS,
+        "target_events": STOP_TARGETS,
+        "target_quantile": TARGET_QUANTILE,
+        "target_cap_seconds": delay_q99,
+        "evaluation_target": (
+            "Nonnegative delay capped at training q99"
+        ),
+        "features": FEATURES,
+        "numerical_features": NUM_FEATURES,
+        "binary_features": BINARY_FEATURES,
+        "numerical_imputation": "training_median",
+        "binary_imputation": "training_mode",
+        "numerical_standardization": True,
+        "binary_standardization": False,
+        "numerical_imputation_values": {
+            col: float(value)
+            for col, value in zip(
+                NUM_FEATURES,
+                num_imputer.statistics_,
+            )
+        },
+        "binary_imputation_values": {
+            col: float(value)
+            for col, value in zip(
+                BINARY_FEATURES,
+                bin_imputer.statistics_,
+            )
+        },
+        "scaler_means": {
+            col: float(value)
+            for col, value in zip(
+                NUM_FEATURES,
+                scaler.mean_,
+            )
+        },
+        "scaler_scales": {
+            col: float(value)
+            for col, value in zip(
+                NUM_FEATURES,
+                scaler.scale_,
+            )
+        },
+        "intercept": float(
+            fitted_model.intercept_
+        ),
+        "coefficients": {
+            col: float(value)
+            for col, value in zip(
+                FEATURES,
+                coefficients,
+            )
+        },
+    }
+
+    with (output_dir / "model_config.json").open(
+        "w",
+        encoding="utf-8",
+    ) as f:
+
+        json.dump(
+            model_config,
+            f,
+            indent=2,
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+
+    # ========================================================
+    # 17. Visualization: predicted vs actual
+    # ========================================================
 
     plt.figure(figsize=(7, 7))
 
     plt.scatter(
-        y_true,
+        y_test,
         y_pred,
         alpha=0.4,
         s=20,
@@ -1349,7 +909,7 @@ def plot_results(
     )
 
     axis_max = max(
-        float(y_true.max()),
+        float(y_test.max()),
         float(y_pred.max()),
         1.0,
     )
@@ -1357,7 +917,9 @@ def plot_results(
     plt.plot(
         [0, axis_max],
         [0, axis_max],
-        "r--",
+        "--",
+        color="red",
+        linewidth=1.5,
         label="Perfect prediction",
     )
 
@@ -1368,7 +930,7 @@ def plot_results(
     plt.ylabel("Predicted Delay (sec)")
 
     plt.title(
-        f"{RNN_TYPE} — {route_label}\n"
+        f"{MODEL_NAME} — {route_label}\n"
         "Predicted vs Actual Delay"
     )
 
@@ -1391,13 +953,13 @@ def plot_results(
     plt.grid(alpha=0.25)
 
     save_figure(
-        "02_predicted_vs_actual.png",
+        "01_predicted_vs_actual.png",
         output_dir,
     )
 
-    # --------------------------------------------------------
-    # 03. Signed error distribution
-    # --------------------------------------------------------
+    # ========================================================
+    # 18. Visualization: signed error distribution
+    # ========================================================
 
     plt.figure(figsize=(9, 5))
 
@@ -1413,6 +975,7 @@ def plot_results(
         0,
         color="red",
         linestyle="--",
+        linewidth=1.5,
         label="Zero error",
     )
 
@@ -1420,7 +983,7 @@ def plot_results(
     plt.ylabel("Frequency")
 
     plt.title(
-        f"{RNN_TYPE} — {route_label}\n"
+        f"{MODEL_NAME} — {route_label}\n"
         "Signed Error Distribution"
     )
 
@@ -1428,13 +991,13 @@ def plot_results(
     plt.grid(axis="y", alpha=0.25)
 
     save_figure(
-        "03_signed_error_distribution.png",
+        "02_error_distribution.png",
         output_dir,
     )
 
-    # --------------------------------------------------------
-    # 04. Absolute error distribution
-    # --------------------------------------------------------
+    # ========================================================
+    # 19. Visualization: absolute error distribution
+    # ========================================================
 
     plt.figure(figsize=(9, 5))
 
@@ -1450,6 +1013,7 @@ def plot_results(
         mae,
         color="red",
         linestyle="--",
+        linewidth=1.5,
         label=f"MAE = {mae:.2f} sec",
     )
 
@@ -1457,7 +1021,7 @@ def plot_results(
     plt.ylabel("Frequency")
 
     plt.title(
-        f"{RNN_TYPE} — {route_label}\n"
+        f"{MODEL_NAME} — {route_label}\n"
         "Absolute Error Distribution"
     )
 
@@ -1465,26 +1029,26 @@ def plot_results(
     plt.grid(axis="y", alpha=0.25)
 
     save_figure(
-        "04_absolute_error_distribution.png",
+        "03_absolute_error_distribution.png",
         output_dir,
     )
 
-    # --------------------------------------------------------
-    # 05. Absolute errors up to 600 seconds
-    # --------------------------------------------------------
+    # ========================================================
+    # 20. Visualization: absolute errors up to 600 sec
+    # ========================================================
 
-    within_600 = absolute_errors[
+    errors_within_600 = absolute_errors[
         absolute_errors <= 600
     ]
 
-    above_600 = int(
+    errors_above_600 = int(
         np.sum(absolute_errors > 600)
     )
 
     plt.figure(figsize=(9, 5))
 
     plt.hist(
-        within_600,
+        errors_within_600,
         bins=50,
         range=(0, 600),
         color="steelblue",
@@ -1498,858 +1062,78 @@ def plot_results(
             mae,
             color="red",
             linestyle="--",
+            linewidth=1.5,
             label=f"MAE = {mae:.2f} sec",
         )
 
         plt.legend(loc="upper center")
 
+    plt.xlabel("Absolute Error (sec)")
+    plt.ylabel("Frequency")
+
+    plt.title(
+        f"{MODEL_NAME} — {route_label}\n"
+        "Absolute Error Distribution (0–600 sec)"
+    )
+
     plt.text(
         0.98,
         0.95,
-        f"Errors above 600 sec: {above_600:,}",
+        f"Errors above 600 sec: {errors_above_600:,}",
         transform=plt.gca().transAxes,
         horizontalalignment="right",
         verticalalignment="top",
     )
 
-    plt.xlabel("Absolute Error (sec)")
-    plt.ylabel("Frequency")
-
-    plt.title(
-        f"{RNN_TYPE} — {route_label}\n"
-        "Absolute Error Distribution (0–600 sec)"
-    )
-
     plt.grid(axis="y", alpha=0.25)
 
     save_figure(
-        "05_error_distribution_600s.png",
+        "04_error_distribution_600s.png",
         output_dir,
     )
 
+    # ========================================================
+    # 21. Visualization: regression coefficients
+    # ========================================================
 
-# ============================================================
-# 14. Temporal SHAP explainability
-# ============================================================
-
-def explain_model(
-    model,
-    train_data,
-    test_data,
-    target_cap,
-    route_label,
-    output_dir,
-):
-
-    import shap
-
-    logging.info(
-        "Computing temporal SHAP explanations..."
+    plot_coef = coefficients_df.sort_values(
+        "coefficient"
     )
 
-    # CPU clone avoids cuDNN RNN backward restrictions.
-    model_cpu = copy.deepcopy(model).to("cpu")
-    model_cpu.eval()
-
-    rng = np.random.default_rng(SEED)
-
-    background_idx = rng.choice(
-        len(train_data["X"]),
-        size=min(
-            SHAP_BACKGROUND_SIZE,
-            len(train_data["X"]),
-        ),
-        replace=False,
-    )
-
-    explain_idx = rng.choice(
-        len(test_data["X"]),
-        size=min(
-            SHAP_SAMPLE_SIZE,
-            len(test_data["X"]),
-        ),
-        replace=False,
-    )
-
-    background = torch.from_numpy(
-        train_data["X"][background_idx]
-    ).float()
-
-    X_exp = torch.from_numpy(
-        test_data["X"][explain_idx]
-    ).float()
-
-    # GradientExplainer supports differentiable
-    # sequence models without relying on unsupported
-    # recurrent-layer DeepExplainer rules.
-    explainer = shap.GradientExplainer(
-        model_cpu,
-        background,
-    )
-
-    shap_values = explainer.shap_values(
-        X_exp,
-        nsamples=SHAP_NSAMPLES,
-        rseed=SEED,
-    )
-
-    # Normalize SHAP return formats.
-    if isinstance(shap_values, list):
-
-        if len(shap_values) != 1:
-            raise ValueError(
-                "Expected one model output."
-            )
-
-        shap_values = shap_values[0]
-
-    shap_values = np.asarray(
-        shap_values
-    )
-
-    if (
-        shap_values.ndim == 4
-        and shap_values.shape[-1] == 1
-    ):
-
-        shap_values = shap_values[..., 0]
-
-    expected_shape = (
-        len(X_exp),
-        WINDOW,
-        len(FEATURES),
-    )
-
-    if shap_values.shape != expected_shape:
-
-        raise ValueError(
-            f"Unexpected SHAP shape: "
-            f"{shap_values.shape}; "
-            f"expected {expected_shape}"
-        )
-
-    if not np.isfinite(shap_values).all():
-        raise ValueError(
-            "Nonfinite SHAP values."
-        )
-
-    # Convert normalized model contributions
-    # into seconds.
-    shap_sec = shap_values * target_cap
-
-    shap_abs = np.abs(shap_sec)
-
-    # Average absolute contribution per timestep.
-    mean_abs_per_timestep = shap_abs.mean(
-        axis=(0, 1)
-    )
-
-    # Total absolute contribution across the window.
-    mean_sum_abs_over_window = (
-        shap_abs.sum(axis=1).mean(axis=0)
-    )
-
-    # Absolute net contribution across the window.
-    mean_abs_net_over_window = (
-        np.abs(shap_sec.sum(axis=1)).mean(axis=0)
-    )
-
-    importance = pd.DataFrame({
-        "feature": FEATURES,
-        "mean_abs_shap_per_timestep_sec": (
-            mean_abs_per_timestep
-        ),
-        "mean_sum_abs_shap_over_window_sec": (
-            mean_sum_abs_over_window
-        ),
-        "mean_abs_net_shap_over_window_sec": (
-            mean_abs_net_over_window
-        ),
-    }).sort_values(
-        "mean_abs_shap_per_timestep_sec",
-        ascending=False,
-    )
-
-    importance.to_csv(
-        output_dir / "shap_importance.csv",
-        index=False,
-    )
-
-    print("\n--- Temporal SHAP Importance ---")
-
-    print(
-        importance.to_string(
-            index=False,
-            float_format=lambda x: f"{x:.4f}",
-        )
-    )
-
-    # --------------------------------------------------------
-    # 06. Global feature importance
-    # --------------------------------------------------------
-
-    plot_importance = importance.sort_values(
-        "mean_abs_shap_per_timestep_sec"
-    )
+    colors = [
+        "steelblue" if value >= 0 else "indianred"
+        for value in plot_coef["coefficient"]
+    ]
 
     plt.figure(figsize=(10, 7))
 
     plt.barh(
-        plot_importance["feature"],
-        plot_importance[
-            "mean_abs_shap_per_timestep_sec"
-        ],
-        color="steelblue",
+        plot_coef["feature"],
+        plot_coef["coefficient"],
+        color=colors,
     )
 
-    plt.xlabel(
-        "Mean |SHAP| per Timestep (sec)"
+    plt.axvline(
+        0,
+        color="black",
+        linewidth=0.8,
     )
+
+    plt.xlabel("Regression Coefficient (sec)")
 
     plt.title(
-        f"{RNN_TYPE} — {route_label}\n"
-        "Temporal SHAP Feature Importance"
+        f"{MODEL_NAME} — {route_label}\n"
+        "Regression Coefficients"
     )
 
     plt.grid(axis="x", alpha=0.25)
 
     save_figure(
-        "06_shap_importance.png",
+        "05_regression_coefficients.png",
         output_dir,
     )
-
-    # --------------------------------------------------------
-    # 07. Timestep importance
-    # --------------------------------------------------------
-
-    timestep_importance = (
-        shap_abs.sum(axis=2).mean(axis=0)
-    )
-
-    timestep_labels = [
-        f"t-{WINDOW - 1 - i}"
-        if i < WINDOW - 1 else "t"
-        for i in range(WINDOW)
-    ]
-
-    timestep_df = pd.DataFrame({
-        "timestep": np.arange(1, WINDOW + 1),
-        "relative_event": timestep_labels,
-        "mean_sum_abs_shap_sec": (
-            timestep_importance
-        ),
-    })
-
-    timestep_df.to_csv(
-        output_dir / "shap_timestep_importance.csv",
-        index=False,
-    )
-
-    plt.figure(figsize=(9, 5))
-
-    plt.plot(
-        timestep_labels,
-        timestep_importance,
-        marker="o",
-        color="steelblue",
-    )
-
-    plt.xlabel(
-        "Event Within Sequence (Oldest → Current)"
-    )
-
-    plt.ylabel(
-        "Mean Sum of |SHAP| Across Features (sec)"
-    )
-
-    plt.title(
-        f"{RNN_TYPE} — {route_label}\n"
-        "SHAP Timestep Importance"
-    )
-
-    plt.grid(alpha=0.25)
-
-    save_figure(
-        "07_shap_timestep_importance.png",
-        output_dir,
-    )
-
-    # --------------------------------------------------------
-    # 08. Individual sequence heatmap
-    # --------------------------------------------------------
-
-    example_shap = shap_sec[0]
-
-    ranked_idx = np.argsort(
-        -mean_abs_per_timestep
-    )
-
-    heatmap = example_shap[
-        :, ranked_idx
-    ].T
-
-    color_limit = max(
-        float(np.abs(heatmap).max()),
-        1e-8,
-    )
-
-    plt.figure(figsize=(11, 7))
-
-    plt.imshow(
-        heatmap,
-        aspect="auto",
-        interpolation="nearest",
-        cmap="RdBu_r",
-        vmin=-color_limit,
-        vmax=color_limit,
-    )
-
-    plt.colorbar(
-        label="SHAP Contribution (sec)"
-    )
-
-    plt.yticks(
-        range(len(FEATURES)),
-        [FEATURES[i] for i in ranked_idx],
-    )
-
-    plt.xticks(
-        range(WINDOW),
-        timestep_labels,
-    )
-
-    plt.xlabel("Event Within Sequence")
-
-    plt.title(
-        f"{RNN_TYPE} — {route_label}\n"
-        "SHAP Explanation of One Stop-Ending Window"
-    )
-
-    save_figure(
-        "08_shap_window_heatmap.png",
-        output_dir,
-    )
-
-    # Export attribution values without AVL identifiers.
-    example_df = pd.DataFrame(
-        example_shap,
-        columns=FEATURES,
-        index=timestep_labels,
-    )
-
-    example_df.index.name = "relative_event"
-
-    example_df.to_csv(
-        output_dir / "shap_example.csv"
-    )
-
-    print("\n--- SHAP Completed ---")
-
-    return {
-        "status": "completed",
-        "method": "GradientExplainer",
-        "background_samples": len(background),
-        "explained_samples": len(X_exp),
-        "nsamples": SHAP_NSAMPLES,
-        "output": (
-            "Raw normalized model output converted "
-            "to seconds before prediction clipping"
-        ),
-    }
-
-
-# ============================================================
-# 15. Route-specific execution
-# ============================================================
-
-def run_route(base_data, route_label):
-
-    set_seed()
-
-    route_name = ROUTES[route_label]
-
-    output_dir = OUTPUT_ROOT / (
-        route_label.upper().replace(" ", "_")
-    )
-
-    output_dir.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
-
-    df = base_data.loc[
-        base_data[ROUTE_COL].eq(route_name)
-    ].copy()
-
-    if df.empty:
-        raise ValueError(
-            f"No events for {route_name}"
-        )
-
-    print("\n" + "=" * 70)
-    print(f"{RNN_TYPE} — {route_label}")
-    print(route_name)
-    print("=" * 70)
-
-    print(f"Device: {DEVICE}")
-    print(f"Window length: {WINDOW}")
-    print(f"Hidden size: {HIDDEN_SIZE}")
-    print(f"Features: {len(FEATURES)}")
-
-    # ========================================================
-    # 16. Fixed chronological holdout
-    # ========================================================
-
-    development_raw = df.loc[
-        df[TIME_COL] < TEST_START
-    ].copy()
-
-    test_raw = df.loc[
-        df[TIME_COL] >= TEST_START
-    ].copy()
-
-    if development_raw.empty or test_raw.empty:
-        raise ValueError(
-            "Empty development/holdout partition."
-        )
-
-    print("\n--- Operational Dataset ---")
-
-    print(f"Total events: {len(df):,}")
-
-    print(
-        f"Development events: "
-        f"{len(development_raw):,}"
-    )
-
-    print(
-        f"Holdout events: "
-        f"{len(test_raw):,}"
-    )
-
-    print(
-        "Development missing delays:",
-        f"{development_raw[TARGET_COL].isna().sum():,}",
-    )
-
-    print(
-        "Holdout missing delays:",
-        f"{test_raw[TARGET_COL].isna().sum():,}",
-    )
-
-    # ========================================================
-    # 17. Internal chronological validation
-    # ========================================================
-
-    train_raw, val_raw, validation_start = (
-        split_development(development_raw)
-    )
-
-    print("\n--- Internal Chronological Split ---")
-
-    print(
-        f"Internal training events: "
-        f"{len(train_raw):,}"
-    )
-
-    print(
-        f"Validation events: "
-        f"{len(val_raw):,}"
-    )
-
-    print(
-        f"Training period: "
-        f"{train_raw[TIME_COL].min()} "
-        f"to {train_raw[TIME_COL].max()}"
-    )
-
-    print(
-        f"Validation period: "
-        f"{val_raw[TIME_COL].min()} "
-        f"to {val_raw[TIME_COL].max()}"
-    )
-
-    print(
-        f"Holdout period: "
-        f"{test_raw[TIME_COL].min()} "
-        f"to {test_raw[TIME_COL].max()}"
-    )
-
-    print("\n--- Internal Preprocessing ---")
-
-    internal = prepare_split(
-        train_raw,
-        val_raw,
-        "internal_train",
-        "validation",
-    )
-
-    print(
-        f"Internal training target cap: "
-        f"{internal['target_cap']:.2f} sec"
-    )
-
-    internal["diagnostics"].to_csv(
-        output_dir / "internal_feature_diagnostics.csv",
-        index=False,
-    )
-
-    # ========================================================
-    # 18. Select training duration
-    # ========================================================
-
-    (
-        best_epoch,
-        best_val_loss,
-        lr_schedule,
-        history,
-    ) = select_best_epoch(
-        internal,
-        output_dir,
-    )
-
-    # ========================================================
-    # 19. Final development/test preprocessing
-    # ========================================================
-
-    print("\n--- Final Preprocessing ---")
-
-    final = prepare_split(
-        development_raw,
-        test_raw,
-        "final_train",
-        "holdout_test",
-    )
-
-    target_cap = final["target_cap"]
-
-    train_data = final["train"]
-    test_data = final["eval"]
-
-    print(
-        f"Final training target cap: "
-        f"{target_cap:.2f} sec"
-    )
-
-    final["diagnostics"].to_csv(
-        output_dir / "feature_diagnostics.csv",
-        index=False,
-    )
-
-    print("\n--- Final Feature Diagnostics ---")
-
-    print(
-        final["diagnostics"].to_string(
-            index=False
-        )
-    )
-
-    # ========================================================
-    # 20. Window coverage
-    # ========================================================
-
-    coverage_df = pd.DataFrame([
-        internal["train"]["coverage"],
-        internal["eval"]["coverage"],
-        train_data["coverage"],
-        test_data["coverage"],
-    ])
-
-    coverage_df.to_csv(
-        output_dir / "window_coverage.csv",
-        index=False,
-    )
-
-    print("\n--- Sequence Coverage ---")
-
-    print(
-        coverage_df.to_string(
-            index=False,
-            float_format=lambda x: f"{x:.2f}",
-        )
-    )
-
-    # ========================================================
-    # 21. Final model refit
-    # ========================================================
-
-    model = refit_model(
-        train_data,
-        lr_schedule,
-        output_dir,
-    )
-
-    # ========================================================
-    # 22. Independent holdout evaluation
-    # ========================================================
-
-    y_pred_normalized = predict_sequences(
-        model,
-        test_data,
-    )
-
-    y_true = test_data["y_seconds"]
-
-    y_pred = (
-        np.clip(
-            y_pred_normalized,
-            0.0,
-            1.0,
-        ) * target_cap
-    ).astype(float)
-
-    mae = float(
-        mean_absolute_error(
-            y_true,
-            y_pred,
-        )
-    )
-
-    mse = float(
-        mean_squared_error(
-            y_true,
-            y_pred,
-        )
-    )
-
-    rmse = float(np.sqrt(mse))
-
-    r2 = float(
-        r2_score(
-            y_true,
-            y_pred,
-        )
-    )
-
-    print("\n--- Holdout Performance ---")
-
-    print(f"MAE:  {mae:.2f} sec")
-    print(f"MSE:  {mse:.2f} sec²")
-    print(f"RMSE: {rmse:.2f} sec")
-    print(f"R²:   {r2:.4f}")
-
-    print(
-        f"Evaluated test windows: "
-        f"{len(y_true):,}"
-    )
-
-    print(
-        f"Holdout coverage: "
-        f"{test_data['coverage']['coverage_pct']:.2f}%"
-    )
-
-    metrics = {
-        "model": RNN_TYPE,
-        "route_label": route_label,
-        "route_name": route_name,
-        "train_samples": len(train_data["X"]),
-        "test_samples": len(test_data["X"]),
-        "eligible_train_stops": (
-            train_data["coverage"][
-                "eligible_labeled_stops"
-            ]
-        ),
-        "eligible_test_stops": (
-            test_data["coverage"][
-                "eligible_labeled_stops"
-            ]
-        ),
-        "train_coverage_pct": (
-            train_data["coverage"]["coverage_pct"]
-        ),
-        "test_coverage_pct": (
-            test_data["coverage"]["coverage_pct"]
-        ),
-        "target_cap_seconds": target_cap,
-        "best_epoch": best_epoch,
-        "best_validation_huber_loss": best_val_loss,
-        "MAE": mae,
-        "MSE": mse,
-        "RMSE": rmse,
-        "R2": r2,
-    }
-
-    pd.DataFrame([metrics]).to_csv(
-        output_dir / "metrics.csv",
-        index=False,
-    )
-
-    # ========================================================
-    # 23. Error percentiles
-    # ========================================================
-
-    absolute_errors = np.abs(
-        y_pred - y_true
-    )
-
-    percentiles = [50, 75, 90, 95, 99]
-
-    error_percentiles = pd.DataFrame({
-        "percentile": percentiles,
-        "absolute_error_seconds": np.percentile(
-            absolute_errors,
-            percentiles,
-        ),
-    })
-
-    error_percentiles.to_csv(
-        output_dir / "error_percentiles.csv",
-        index=False,
-    )
-
-    print("\n--- Absolute Error Percentiles ---")
-
-    print(
-        error_percentiles.to_string(
-            index=False,
-            float_format=lambda x: f"{x:.2f}",
-        )
-    )
-
-    # ========================================================
-    # 24. Performance figures
-    # ========================================================
-
-    plot_results(
-        y_true,
-        y_pred,
-        history,
-        best_epoch,
-        metrics,
-        route_label,
-        output_dir,
-    )
-
-    # ========================================================
-    # 25. Temporal SHAP
-    # ========================================================
-
-    shap_status = {
-        "status": "disabled"
-    }
-
-    if RUN_SHAP:
-
-        try:
-
-            shap_status = explain_model(
-                model,
-                train_data,
-                test_data,
-                target_cap,
-                route_label,
-                output_dir,
-            )
-
-        except Exception as exc:
-
-            logging.exception(
-                "SHAP explainability failed."
-            )
-
-            shap_status = {
-                "status": "failed",
-                "error": repr(exc),
-            }
-
-            # Predictive metrics remain valid even
-            # if explainability fails.
-            plt.close("all")
-
-    # ========================================================
-    # 26. Save reproducibility configuration
-    # ========================================================
-
-    model_config = {
-        "model": RNN_TYPE,
-        "dataset": CSV_PATH.name,
-        "route_label": route_label,
-        "route_name": route_name,
-        "device": str(DEVICE),
-        "random_seed": SEED,
-        "features": FEATURES,
-        "continuous_features": CONT_NUM_FEATURES,
-        "binary_features": BIN_FEATURES,
-        "valid_events": VALID_EVENTS,
-        "target_events": STOP_TARGETS,
-        "test_start": str(TEST_START),
-        "validation_start": str(validation_start),
-        "development_start": str(
-            development_raw[TIME_COL].min()
-        ),
-        "development_end": str(
-            development_raw[TIME_COL].max()
-        ),
-        "test_end": str(
-            test_raw[TIME_COL].max()
-        ),
-        "validation_fraction": VALIDATION_FRACTION,
-        "validation_split_unit": "unique_timestamps",
-        "target_quantile": TARGET_QUANTILE,
-        "internal_target_cap_seconds": (
-            internal["target_cap"]
-        ),
-        "final_target_cap_seconds": target_cap,
-        "window_length": WINDOW,
-        "window_group": TRIP_COL,
-        "window_policy": (
-            "Full-length windows within individual "
-            "trips ending at observed stop targets"
-        ),
-        "partition_history_policy": (
-            "Independent sequence construction "
-            "within each chronological partition"
-        ),
-        "hidden_size": HIDDEN_SIZE,
-        "num_layers": NUM_LAYERS,
-        "dropout": DROPOUT,
-        "batch_size": BATCH_SIZE,
-        "max_epochs": EPOCHS,
-        "best_epoch": best_epoch,
-        "optimizer": "Adam",
-        "learning_rate": LEARNING_RATE,
-        "weight_decay": WEIGHT_DECAY,
-        "loss": "SmoothL1Loss",
-        "huber_beta": HUBER_BETA,
-        "gradient_clipping": GRAD_CLIP,
-        "early_stopping_patience": PATIENCE,
-        "early_stopping_min_delta": MIN_DELTA,
-        "lr_factor": LR_FACTOR,
-        "lr_patience": LR_PATIENCE,
-        "min_lr": MIN_LR,
-        "training_shuffle": True,
-        "best_validation_huber_loss": best_val_loss,
-        "refit_on_complete_development": True,
-        "refit_learning_rate_schedule": lr_schedule,
-        "evaluation_target": (
-            "Nonnegative delay capped at "
-            "development stop-target q99"
-        ),
-        "preprocessing": final["preprocessing"],
-        "shap": shap_status,
-        "torch_version": str(torch.__version__),
-        "numpy_version": np.__version__,
-        "pandas_version": pd.__version__,
-    }
-
-    with (output_dir / "model_config.json").open(
-        "w",
-        encoding="utf-8",
-    ) as f:
-
-        json.dump(
-            model_config,
-            f,
-            indent=2,
-            ensure_ascii=False,
-            allow_nan=False,
-        )
 
     print("\n--- Completed ---")
-
-    print(
-        f"SHAP status: {shap_status['status']}"
-    )
 
     print(
         f"Results saved to: {output_dir.resolve()}"
@@ -2359,15 +1143,10 @@ def run_route(base_data, route_label):
 
 
 # ============================================================
-# 27. Main execution
+# 22. Main execution
 # ============================================================
 
 def main():
-
-    if RNN_TYPE.upper() not in ("LSTM", "GRU"):
-        raise ValueError(
-            f"Invalid RNN_TYPE: {RNN_TYPE}"
-        )
 
     if (
         selected_route_label != "All"
@@ -2379,24 +1158,11 @@ def main():
             f"{selected_route_label}"
         )
 
-    if WINDOW < 1:
-        raise ValueError(
-            "WINDOW must be positive."
-        )
-
-    set_seed()
-
-    print(f"PyTorch version: {torch.__version__}")
-    print(f"Using device: {DEVICE}")
-
     base_data = load_data()
 
     if selected_route_label == "All":
-
         route_labels = list(ROUTES.keys())
-
     else:
-
         route_labels = [selected_route_label]
 
     all_metrics = []
@@ -2413,7 +1179,7 @@ def main():
     summary_df = pd.DataFrame(all_metrics)
 
     print("\n" + "=" * 70)
-    print(f"{RNN_TYPE} — PERFORMANCE SUMMARY")
+    print(f"{MODEL_NAME.upper()} — PERFORMANCE SUMMARY")
     print("=" * 70)
 
     print(
@@ -2422,8 +1188,6 @@ def main():
                 "route_label",
                 "train_samples",
                 "test_samples",
-                "test_coverage_pct",
-                "best_epoch",
                 "MAE",
                 "MSE",
                 "RMSE",
@@ -2449,7 +1213,7 @@ def main():
 
     logging.info(
         "%s evaluation completed.",
-        RNN_TYPE,
+        MODEL_NAME,
     )
 
 

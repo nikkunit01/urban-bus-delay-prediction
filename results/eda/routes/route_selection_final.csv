@@ -1,0 +1,4 @@
+﻿Route_Label,Route_Name,Rank_Path_A,Rank_Path_B,Pass_All_Criteria,Total_Records,With_Delay,Eligible_Stops,Labeled_Stops,Avg_Delay,Median_Delay,P90_Delay,Total_Passenger_Movements
+Route 1,DANTE --> ROTONDA,13,13,True,62827,12254,48098,5497,115.29427125836462,72.0,248.0,242947.0
+Route 2,S.EUSEBIO --> THAON DI REVEL,9,9,True,69977,7671,30660,3016,265.5449093990353,176.0,669.0,92906.0
+Route 3,S.F. DA PAOLA --> VANNUCCI,10,10,True,68336,7598,48155,3676,163.5521189786786,111.0,382.0,230835.0

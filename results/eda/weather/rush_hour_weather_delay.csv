@@ -1,0 +1,13 @@
+Weather_Flag,Weather,Rush_Period,State,Total_Events,Valid_Delay_Count,Missing_Delay_Count,Mean_Delay_sec,Median_Delay_sec,Std_Delay_sec,P90_Delay_sec
+Is_Raining,Rain,Non-rush hour,No,52705,5120,47585,147.6658,122.0000,174.1047,356.0000
+Is_Raining,Rain,Non-rush hour,Yes,18704,1809,16895,184.6407,146.0000,239.5157,422.0000
+Is_Raining,Rain,Rush hour,No,43206,4124,39082,159.6695,120.5000,708.9744,340.0000
+Is_Raining,Rain,Rush hour,Yes,12298,1136,11162,180.3574,141.5000,210.6208,436.0000
+Is_Foggy,Fog,Non-rush hour,No,71409,6929,64480,157.3191,128.0000,193.9909,370.0000
+Is_Foggy,Fog,Non-rush hour,Yes,0,0,0,,,,
+Is_Foggy,Fog,Rush hour,No,55504,5260,50244,164.1375,126.0000,635.3854,356.0000
+Is_Foggy,Fog,Rush hour,Yes,0,0,0,,,,
+Is_Windy,Wind,Non-rush hour,No,67194,6528,60666,154.6328,127.0000,184.4273,365.0000
+Is_Windy,Wind,Non-rush hour,Yes,4215,401,3814,201.0499,140.0000,307.8070,479.0000
+Is_Windy,Wind,Rush hour,No,53353,5065,48288,165.1048,126.0000,646.7664,356.6000
+Is_Windy,Wind,Rush hour,Yes,2151,195,1956,139.0103,120.0000,155.6809,322.0000

@@ -1,0 +1,2 @@
+model,route_label,route_name,train_samples,test_samples,target_cap_seconds,best_cv_mae,MAE,MSE,RMSE,R2
+Random Forest,Route 1,DANTE --> ROTONDA,4435,1062,606.3199999999997,38.60331788371278,31.067862640504693,1830.8973429977443,42.78898623475139,0.8199804595207006

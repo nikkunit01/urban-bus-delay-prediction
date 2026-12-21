@@ -1,0 +1,2 @@
+model,route_label,route_name,train_samples,test_samples,target_cap_seconds,MAE,MSE,RMSE,R2
+Historical Average,Route 2,S.EUSEBIO --> THAON DI REVEL,2424,592,988.0799999999999,145.87375618913515,37273.23110271769,193.06276467179705,0.04530277530792992

@@ -1,0 +1,5 @@
+partition,operational_events,unique_trips,possible_full_windows,eligible_labeled_stops,supervised_windows,excluded_labeled_stops,coverage_pct
+internal_train,48227,1540,40840,2045,2034,11,99.46210268948656
+validation,8502,265,7208,379,377,2,99.47229551451187
+final_train,56729,1803,48057,2424,2412,12,99.5049504950495
+holdout_test,13248,415,11246,592,591,1,99.83108108108108

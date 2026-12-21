@@ -1,0 +1,7 @@
+route,partition,window_length,eligible_targets,included_targets,excluded_targets,coverage_pct
+Route 3,test,2,712,711,1,99.85955056179775
+Route 3,test,4,712,711,1,99.85955056179775
+Route 3,test,6,712,711,1,99.85955056179775
+Route 3,test,8,712,710,2,99.71910112359551
+Route 3,test,10,712,710,2,99.71910112359551
+Route 3,test,12,712,710,2,99.71910112359551

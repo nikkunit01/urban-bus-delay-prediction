@@ -1,0 +1,10 @@
+﻿Metric,Value
+Unique mapped stops,2450.0
+Stops eligible for delay map,227.0
+Stops excluded from delay map,2223.0
+Stops eligible for passenger map,1991.0
+Mapped labeled stop events,289353.0
+Mean mapped stop-event delay (sec),146.93741554433512
+Median mapped stop-event delay (sec),87.0
+Mapped passenger movements,11188557.0
+Minimum delay observations per stop,10.0

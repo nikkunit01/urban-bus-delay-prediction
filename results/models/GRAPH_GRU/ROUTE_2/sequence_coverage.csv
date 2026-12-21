@@ -1,0 +1,5 @@
+partition,operational_events,unique_trips,all_event_windows,eligible_targets,supervised_windows,excluded_targets,coverage_pct,unknown_events_in_windowable_trips
+internal_train,48219,1540,40832,2045,2034,11,99.46210268948656,0
+validation,8510,266,7214,379,377,2,99.47229551451187,0
+development,56729,1803,48057,2424,2412,12,99.5049504950495,0
+holdout,13248,415,11246,592,591,1,99.83108108108108,0

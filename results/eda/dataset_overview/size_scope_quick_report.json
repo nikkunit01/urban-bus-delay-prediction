@@ -1,0 +1,48 @@
+{
+  "dataset": "monthly_processed_bus_data.csv",
+  "total_events": 5968781,
+  "start_date": "2023-09-15 03:00:22",
+  "end_date": "2023-10-16 02:59:46",
+  "unique_buses": 625,
+  "unique_path_ids": 606,
+  "unique_amt_stop_codes": 2450,
+  "total_passenger_movements": 11188557.0,
+  "total_stop_events": 3227009,
+  "stops_with_valid_delay": 289353,
+  "stops_with_missing_delay": 2937656,
+  "valid_stop_delay_pct": 8.97,
+  "missing_stop_delay_pct": 91.03,
+  "invalid_timestamps": 0,
+  "potential_duplicate_key_rows": 84774,
+  "potential_duplicate_rows_beyond_first": 42793,
+  "events_with_valid_delay": 985605,
+  "events_with_missing_delay": 4983176,
+  "delay_statistics_scope": "All events with valid signed delays",
+  "median_delay_seconds": 56.0,
+  "p95_delay_seconds": 515.0,
+  "p99_delay_seconds": 1745.0,
+  "weather_statistics_scope": "AVL event-level weather observations",
+  "weather_summary": {
+    "Is_Windy": {
+      "valid_observations": 5968781,
+      "missing_or_invalid_observations": 0,
+      "coverage_pct": 100.0,
+      "positive_observations": 292194,
+      "positive_pct": 4.9
+    },
+    "Is_Raining": {
+      "valid_observations": 5968781,
+      "missing_or_invalid_observations": 0,
+      "coverage_pct": 100.0,
+      "positive_observations": 1358106,
+      "positive_pct": 22.75
+    },
+    "Is_Foggy": {
+      "valid_observations": 5968781,
+      "missing_or_invalid_observations": 0,
+      "coverage_pct": 100.0,
+      "positive_observations": 0,
+      "positive_pct": 0.0
+    }
+  }
+}

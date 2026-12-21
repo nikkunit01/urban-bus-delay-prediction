@@ -1,0 +1,2 @@
+Valid_Observations,Q1,Q3,IQR,Lower_Moderate_Bound,Upper_Moderate_Bound,Lower_Extreme_Bound,Upper_Extreme_Bound,Non_Outlier_Observations,Moderate_Outliers,Extreme_Outliers,Moderate_Outlier_Percentage,Extreme_Outlier_Percentage
+1838483,4.0,23.0,19.0,-24.5,51.5,-53.0,80.0,1756601,64593,17289,3.5134,0.9404

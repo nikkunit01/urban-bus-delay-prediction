@@ -1,0 +1,7 @@
+Route,Weather_Flag,Weather,State,Total_Events,Valid_Delay_Count,Missing_Delay_Count,Mean_Delay_sec,Median_Delay_sec,Std_Delay_sec,P90_Delay_sec
+Overall,Is_Raining,Rain,No,95911,9244,86667,153.0210,122.0000,490.9549,349.0000
+Overall,Is_Raining,Rain,Yes,31002,2945,28057,182.9885,144.0000,228.7754,427.0000
+Overall,Is_Foggy,Fog,No,126913,12189,114724,160.2615,127.0000,442.2687,365.0000
+Overall,Is_Foggy,Fog,Yes,0,0,0,,,,
+Overall,Is_Windy,Wind,No,120547,11593,108954,159.2081,127.0000,449.3520,363.0000
+Overall,Is_Windy,Wind,Yes,6366,596,5770,180.7517,135.5000,269.1566,428.0000

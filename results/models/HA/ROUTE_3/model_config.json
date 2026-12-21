@@ -1,0 +1,29 @@
+{
+  "model": "Historical Average",
+  "dataset": "monthly_processed_bus_data.csv",
+  "route_label": "Route 3",
+  "route_name": "S.F. DA PAOLA --> VANNUCCI",
+  "stop_identifier": "AMT Bus stop code",
+  "prediction_key": [
+    "AMT Bus stop code",
+    "Event_hour",
+    "Is_Weekend"
+  ],
+  "use_is_weekend": true,
+  "target_quantile": 0.99,
+  "target_cap_seconds": 768.7399999999998,
+  "test_start": "2023-10-10 00:00:00",
+  "train_start": "2023-09-15 05:11:37",
+  "train_end": "2023-10-09 22:17:47",
+  "test_end": "2023-10-15 22:05:59",
+  "target_events": [
+    "Stop (scheduled)",
+    "Stop (unscheduled)"
+  ],
+  "evaluation_target": "Nonnegative delay capped at training q99",
+  "fallback_order": [
+    "Stop × Hour × Weekend",
+    "Stop only",
+    "Overall route mean"
+  ]
+}

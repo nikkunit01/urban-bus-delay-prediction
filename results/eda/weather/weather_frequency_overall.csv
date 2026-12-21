@@ -1,0 +1,4 @@
+Route,Weather_Flag,Weather,Total_Events,Valid_Weather_Events,Missing_Weather_Events,Positive_Count,Negative_Count,Frequency_Percent
+Overall,Is_Raining,Rain,126913,126913,0,31002,95911,24.4278
+Overall,Is_Foggy,Fog,126913,126913,0,0,126913,0.0000
+Overall,Is_Windy,Wind,126913,126913,0,6366,120547,5.0160

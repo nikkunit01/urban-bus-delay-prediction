@@ -1,0 +1,2 @@
+model,route_label,route_name,train_samples,test_samples,target_cap_seconds,best_cv_mae,MAE,MSE,RMSE,R2
+Random Forest,Route 3,S.F. DA PAOLA --> VANNUCCI,2964,712,768.7399999999998,55.19090459003403,52.064370936586194,6020.368074367422,77.59103088867568,0.8082499209192147

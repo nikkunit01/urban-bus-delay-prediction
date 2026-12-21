@@ -1,0 +1,7 @@
+Event Type,Average_Delay_sec,Total_Passenger_Movements,Events_With_Valid_Delay
+Arrive at terminal,133.12,0.0,284278
+Leave terminal,90.48,1347270.0,267348
+Pass by,28.4,0.0,115876
+Stop (off-route),-104.44,0.0,28750
+Stop (scheduled),128.35,9841287.0,289352
+Stop (unscheduled),-505.0,0.0,1

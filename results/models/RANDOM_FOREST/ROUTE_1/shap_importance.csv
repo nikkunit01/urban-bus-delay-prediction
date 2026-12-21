@@ -1,0 +1,14 @@
+feature,mean_absolute_shap
+Lag_1_Delay,42.639466423221194
+Time from the departure of the trip (sec),37.13892809596568
+Lag_2_Delay,18.862474584596406
+Route_Progress,17.1524302214706
+LagMean_3,13.365818123482388
+Beeline_Dist_From_Prev_m,6.598931928463248
+Event_hour,6.460835530126703
+Is_Weekend,6.018037042666593
+Is_Rush_Hour,1.0316714624539314
+Is_Raining,0.7933782496704561
+LagStd_3,0.7380174517299724
+Is_Windy,0.009798472268136743
+Time from the departure of the trip (sec)_isnan,0.0017822697255007074

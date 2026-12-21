@@ -1,0 +1,112 @@
+{
+  "model": "Linear Regression",
+  "dataset": "monthly_processed_bus_data.csv",
+  "route_label": "Route 1",
+  "route_name": "DANTE --> ROTONDA",
+  "use_ridge": false,
+  "ridge_alpha": null,
+  "test_start": "2023-10-10 00:00:00",
+  "train_start": "2023-09-15 05:01:10",
+  "train_end": "2023-10-09 20:56:28",
+  "test_end": "2023-10-15 20:49:44",
+  "valid_events": [
+    "Arrive at terminal",
+    "Leave terminal",
+    "Pass by",
+    "Stop (scheduled)",
+    "Stop (unscheduled)",
+    "Stop (off-route)"
+  ],
+  "target_events": [
+    "Stop (scheduled)",
+    "Stop (unscheduled)"
+  ],
+  "target_quantile": 0.99,
+  "target_cap_seconds": 606.3199999999997,
+  "evaluation_target": "Nonnegative delay capped at training q99",
+  "features": [
+    "Time from the departure of the trip (sec)",
+    "Event_hour",
+    "Lag_1_Delay",
+    "Lag_2_Delay",
+    "Route_Progress",
+    "Beeline_Dist_From_Prev_m",
+    "LagMean_3",
+    "LagStd_3",
+    "Is_Rush_Hour",
+    "Is_Raining",
+    "Is_Windy",
+    "Is_Weekend"
+  ],
+  "numerical_features": [
+    "Time from the departure of the trip (sec)",
+    "Event_hour",
+    "Lag_1_Delay",
+    "Lag_2_Delay",
+    "Route_Progress",
+    "Beeline_Dist_From_Prev_m",
+    "LagMean_3",
+    "LagStd_3"
+  ],
+  "binary_features": [
+    "Is_Rush_Hour",
+    "Is_Raining",
+    "Is_Windy",
+    "Is_Weekend"
+  ],
+  "numerical_imputation": "training_median",
+  "binary_imputation": "training_mode",
+  "numerical_standardization": true,
+  "binary_standardization": false,
+  "numerical_imputation_values": {
+    "Time from the departure of the trip (sec)": 839.0,
+    "Event_hour": 13.0,
+    "Lag_1_Delay": 77.0,
+    "Lag_2_Delay": 0.0,
+    "Route_Progress": 0.6834480260775081,
+    "Beeline_Dist_From_Prev_m": 257.96736742648824,
+    "LagMean_3": 71.5,
+    "LagStd_3": 40.30508652763321
+  },
+  "binary_imputation_values": {
+    "Is_Rush_Hour": 0.0,
+    "Is_Raining": 0.0,
+    "Is_Windy": 0.0,
+    "Is_Weekend": 0.0
+  },
+  "scaler_means": {
+    "Time from the departure of the trip (sec)": 874.4374295377678,
+    "Event_hour": 13.273731679819617,
+    "Lag_1_Delay": 99.53371815107103,
+    "Lag_2_Delay": 37.86372942502819,
+    "Route_Progress": 0.523762569890572,
+    "Beeline_Dist_From_Prev_m": 229.39943271505157,
+    "LagMean_3": 87.24975422773393,
+    "LagStd_3": 45.858348949508546
+  },
+  "scaler_scales": {
+    "Time from the departure of the trip (sec)": 308.1787967639945,
+    "Event_hour": 4.093817753299038,
+    "Lag_1_Delay": 97.33826174573672,
+    "Lag_2_Delay": 62.72438932768555,
+    "Route_Progress": 0.17612509165766096,
+    "Beeline_Dist_From_Prev_m": 30.198707144282,
+    "LagMean_3": 77.29661361424063,
+    "LagStd_3": 36.88060381264484
+  },
+  "intercept": 119.51959574151795,
+  "coefficients": {
+    "Time from the departure of the trip (sec)": 67.76948562169707,
+    "Event_hour": -5.9323604187618955,
+    "Lag_1_Delay": 57.01929775990498,
+    "Lag_2_Delay": 2.5129870255360096,
+    "Route_Progress": -116.23192598785252,
+    "Beeline_Dist_From_Prev_m": 51.12643524340828,
+    "LagMean_3": 25.361956764452746,
+    "LagStd_3": -1.3172434679304796,
+    "Is_Rush_Hour": -2.866299439852222,
+    "Is_Raining": 14.671526169305174,
+    "Is_Windy": 7.229395178808703,
+    "Is_Weekend": 29.743348350264096
+  }
+}

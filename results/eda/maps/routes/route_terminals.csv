@@ -1,0 +1,7 @@
+﻿Route_Label,Route_Name,AMT Bus stop code,Total_Events,Eligible_Stop_Events,Labeled_Stop_Events,Avg_Delay,Median_Delay,Std_Delay,Max_Delay,P90_Delay,P95_Delay,P99_Delay,Stop_Latitude,Stop_Longitude,Mapped_Stop_Name,Delay_Coverage_Pct,Eligible_For_Hotspot_Ranking,Terminal_Type,Terminal_Event_Count,Terminal_Event_Share_Pct
+Route 1,DANTE --> ROTONDA,2443.0,3266,0,0,,,,,,,,44.406548,8.934575,DANTE/DE FERRARI,,False,Departure,3119,100.0
+Route 1,DANTE --> ROTONDA,750.0,3129,0,0,,,,,,,,44.40884,8.988448,ROTONDA/CAPOLINEA,,False,Arrival,3129,97.08346261247284
+Route 2,S.EUSEBIO --> THAON DI REVEL,2644.0,1101,0,0,,,,,,,,44.443443,8.98739,S. EUSEBIO/CAPOLINEA,,False,Departure,1052,50.601250601250605
+Route 2,S.EUSEBIO --> THAON DI REVEL,718.0,1694,0,0,,,,,,,,44.405582,8.946454,THAON DI REVEL/BRIGNOLE FS,,False,Arrival,1694,99.35483870967742
+Route 3,S.F. DA PAOLA --> VANNUCCI,2338.0,2150,0,0,,,,,,,,44.41935,8.914918,S.F. DA PAOLA/,,False,Departure,2098,100.0
+Route 3,S.F. DA PAOLA --> VANNUCCI,576.0,2072,0,0,,,,,,,,44.397743,8.939305,VANNUCCI/MUSEO VILLA CROCE,,False,Arrival,2072,98.10606060606061

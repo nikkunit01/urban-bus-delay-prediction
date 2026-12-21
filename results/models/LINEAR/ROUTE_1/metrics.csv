@@ -1,0 +1,2 @@
+model,route_label,route_name,train_samples,test_samples,target_cap_seconds,MAE,MSE,RMSE,R2
+Linear Regression,Route 1,DANTE --> ROTONDA,4435,1062,606.3199999999997,46.04718462704706,3550.821897352618,59.588773249267504,0.6508721099356363

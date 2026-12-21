@@ -1,0 +1,2 @@
+model,route_label,route_name,train_samples,test_samples,target_cap_seconds,MAE,MSE,RMSE,R2
+Historical Average,Route 3,S.F. DA PAOLA --> VANNUCCI,2964,712,768.7399999999998,126.83238281868448,28927.760617640466,170.08162927735748,0.07864430919443166

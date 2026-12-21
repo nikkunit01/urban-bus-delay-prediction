@@ -1,0 +1,2 @@
+route,train_end,test_start,train_samples,test_samples,target_cap_sec,cv_mae_sec,test_mae_sec,test_mse_sec2,test_r2
+S.EUSEBIO --> THAON DI REVEL,2023-10-09,2023-10-10,2424,592,988.0799999999999,22.899667333406263,21.427596616914144,1570.4324929745774,0.9597757559982568

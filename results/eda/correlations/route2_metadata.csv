@@ -1,0 +1,2 @@
+Dataset,Stop_Observations,Lower_Target_Quantile,Upper_Target_Quantile,Lower_Clipping_Bound_sec,Upper_Clipping_Bound_sec
+S.EUSEBIO → THAON DI REVEL,3016,0.005,0.99,-197.7,967.0499999999988

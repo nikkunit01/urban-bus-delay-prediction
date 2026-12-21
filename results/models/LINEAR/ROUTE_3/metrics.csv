@@ -1,0 +1,2 @@
+model,route_label,route_name,train_samples,test_samples,target_cap_seconds,MAE,MSE,RMSE,R2
+Linear Regression,Route 3,S.F. DA PAOLA --> VANNUCCI,2964,712,768.7399999999998,72.22203633744093,9877.669845914408,99.38646711657684,0.6853939907508082

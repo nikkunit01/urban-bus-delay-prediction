@@ -1,0 +1,29 @@
+{
+  "model": "Historical Average",
+  "dataset": "monthly_processed_bus_data.csv",
+  "route_label": "Route 2",
+  "route_name": "S.EUSEBIO --> THAON DI REVEL",
+  "stop_identifier": "AMT Bus stop code",
+  "prediction_key": [
+    "AMT Bus stop code",
+    "Event_hour",
+    "Is_Weekend"
+  ],
+  "use_is_weekend": true,
+  "target_quantile": 0.99,
+  "target_cap_seconds": 988.0799999999999,
+  "test_start": "2023-10-10 00:00:00",
+  "train_start": "2023-09-15 06:12:22",
+  "train_end": "2023-10-09 20:49:30",
+  "test_end": "2023-10-15 20:35:48",
+  "target_events": [
+    "Stop (scheduled)",
+    "Stop (unscheduled)"
+  ],
+  "evaluation_target": "Nonnegative delay capped at training q99",
+  "fallback_order": [
+    "Stop × Hour × Weekend",
+    "Stop only",
+    "Overall route mean"
+  ]
+}

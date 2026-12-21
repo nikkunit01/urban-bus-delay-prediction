@@ -1,0 +1,2 @@
+model,route_label,route_name,train_samples,test_samples,eligible_train_stops,eligible_test_stops,train_coverage_pct,test_coverage_pct,target_cap_seconds,best_epoch,best_validation_huber_loss,MAE,MSE,RMSE,R2
+LSTM,Route 2,S.EUSEBIO --> THAON DI REVEL,2412,591,2424,592,99.5049504950495,99.83108108108108,988.0799999999999,63,0.0070346557295607,23.673604580461475,1384.4547112334628,37.20826133042853,0.9645311911578707

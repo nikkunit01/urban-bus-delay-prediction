@@ -1,0 +1,2 @@
+model,route_label,route_name,window_length,train_samples,test_samples,eligible_train_stops,eligible_test_stops,train_coverage_pct,test_coverage_pct,target_cap_seconds,best_epoch,best_validation_quantile_loss,quantile_tau,graph_nodes,graph_directed_edges,graph_labeled_nodes,MAE,MSE,RMSE,R2,mean_signed_error
+Graph-Enhanced GRU,Route 1,DANTE --> ROTONDA,6,4425,1060,4435,1062,99.77452085682074,99.81167608286252,606.3199999999997,80,0.02081570445239822,0.65,20,64,2,29.25096680201991,1905.1250865247664,43.6477386186818,0.8125846866716099,9.562562125475184

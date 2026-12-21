@@ -1,0 +1,5 @@
+boundary_indicator,count,exclusive_count
+Departure_Event,310,1
+Elapsed_Reset,308,3
+Long_Gap,3,0
+Sequence_Change,312,12

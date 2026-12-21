@@ -1,0 +1,13 @@
+feature,coefficient,feature_type,absolute_coefficient
+Lag_1_Delay,116.74465996834766,standardized_numerical,116.74465996834766
+LagMean_3,80.02426691749395,standardized_numerical,80.02426691749395
+Route_Progress,-44.85329117047684,standardized_numerical,44.85329117047684
+Time from the departure of the trip (sec),33.10351982092391,standardized_numerical,33.10351982092391
+Beeline_Dist_From_Prev_m,20.341064520386276,standardized_numerical,20.341064520386276
+Is_Rush_Hour,-12.82231301154909,binary_passthrough,12.82231301154909
+Is_Weekend,9.129471265831254,binary_passthrough,9.129471265831254
+Event_hour,6.055871978589753,standardized_numerical,6.055871978589753
+Is_Windy,4.582647243016992,binary_passthrough,4.582647243016992
+Is_Raining,1.5280698980670118,binary_passthrough,1.5280698980670118
+Lag_2_Delay,-1.4229319764111907,standardized_numerical,1.4229319764111907
+LagStd_3,0.7466790882667439,standardized_numerical,0.7466790882667439

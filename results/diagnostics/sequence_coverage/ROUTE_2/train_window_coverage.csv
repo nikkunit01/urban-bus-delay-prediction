@@ -1,0 +1,7 @@
+route,partition,window_length,eligible_targets,included_targets,excluded_targets,coverage_pct
+Route 2,train,2,2424,2422,2,99.91749174917491
+Route 2,train,4,2424,2420,4,99.83498349834983
+Route 2,train,6,2424,2412,12,99.5049504950495
+Route 2,train,8,2424,1870,554,77.14521452145215
+Route 2,train,10,2424,1315,1109,54.24917491749175
+Route 2,train,12,2424,1298,1126,53.54785478547855

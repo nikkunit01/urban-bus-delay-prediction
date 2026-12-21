@@ -1,0 +1,11 @@
+﻿Metric,Value
+Total dataset events,5968781.0
+Events with valid spatial information,5968781.0
+Events excluded from spatial analysis,0.0
+Events with missing or invalid coordinates,0.0
+Events with missing stop code,0.0
+Unique mapped stop codes,2450.0
+Network labeled stop events,289353.0
+Spatially mapped labeled stop events,289353.0
+Total recorded passenger movements,11188557.0
+Spatially mapped passenger movements,11188557.0

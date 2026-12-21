@@ -1,0 +1,14 @@
+feature,mean_abs_shap_seconds
+Time from the departure of the trip (sec),65.20399964440288
+GCN embedding (grouped),27.080927323079866
+LagMean_3,17.126349963105138
+Beeline_Dist_From_Prev_m,13.833613789829727
+Lag_1_Delay,12.071310188885487
+Event_hour,7.458759629663835
+Is_Rush_Hour,7.2234829398868445
+Route_Progress,5.049197045523445
+Lag_2_Delay,4.262895745824837
+Is_Weekend,2.2509445934924144
+LagStd_3,1.890074474692061
+Is_Raining,1.2831124293502922
+Is_Windy,0.1157778803277736
